@@ -251,7 +251,7 @@ export async function GET(request: Request) {
 
   const kpis = merRes.data.kpis;
   const revenue = round2(
-    [...buckets.values()].reduce((sum, bucket) => sum + bucket.net, 0)
+    Array.from(buckets.values()).reduce((sum, bucket) => sum + bucket.net, 0)
   );
   const metaSpend = round2(num(kpis.meta_spend));
   const googleSpend = round2(num(kpis.google_spend));
