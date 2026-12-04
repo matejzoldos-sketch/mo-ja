@@ -6,10 +6,7 @@ import {
   marketingChannelId,
   type MarketingChannelId,
 } from "@/lib/marketingChannels";
-import {
-  resolveScorecardMonth,
-  type MerScorecardMode,
-} from "@/lib/marketingMerScorecard";
+import { lastCompletedCalendarYm } from "@/lib/marketingMerScorecard";
 import { supabasePostgrestGet, supabasePostgrestRpc } from "@/lib/supabasePostgrestRpc";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +16,7 @@ const PAID = new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"]);
 type OrderRow = {
   utm_source: string | null;
   utm_medium: string | null;
+  total_price: number | string | null;
   total_price_net: number | string | null;
   financial_status: string | null;
 };
@@ -31,9 +29,26 @@ type MetaRow = {
 };
 
 type SpendSnap = {
+  period_month: string;
   pasted_at: string;
   price_eur: number | string;
 };
+
+type OverviewPeriod = {
+  range: "month" | "year";
+  month: string | null;
+  year: string | null;
+  start: string;
+  end: string;
+  endDate: string;
+  isPartial: boolean;
+};
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const YEAR_RE = /^\d{4}$/;
+const LAUNCH_YM = "2025-11";
+const SPEND_FROM = "2026-01-01";
+const BIGDHARMA_FROM = "2026-11";
 
 type SessionRow = { sessions: number | string | null; report_date: string };
 
@@ -93,6 +108,79 @@ function bratislavaToday(): string {
   }).format(new Date());
 }
 
+function addMonthYm(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (m === 12) return `${y + 1}-01`;
+  return `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+function listMonths(from: string, to: string): string[] {
+  const out: string[] = [];
+  let cur = from;
+  while (cur <= to && out.length < 36) {
+    out.push(cur);
+    cur = addMonthYm(cur);
+  }
+  return out;
+}
+
+function monthName(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  return new Intl.DateTimeFormat("sk-SK", { month: "long" }).format(
+    new Date(Date.UTC(y, m - 1, 1))
+  );
+}
+
+function resolveOverviewPeriod(
+  url: URL,
+  today: string
+): OverviewPeriod | { error: string } {
+  const currentYm = today.slice(0, 7);
+  const currentYear = today.slice(0, 4);
+  let range = url.searchParams.get("range");
+  let month = url.searchParams.get("month");
+  let year = url.searchParams.get("year");
+
+  if (!range && !month && !year) {
+    range = "month";
+    month =
+      url.searchParams.get("mode") === "mtd"
+        ? currentYm
+        : lastCompletedCalendarYm();
+  }
+
+  if (range === "year" || (year && range !== "month")) {
+    if (!year || !YEAR_RE.test(year) || year < "2025" || year > currentYear) {
+      return { error: "Neplatný rok." };
+    }
+    const endDate = `${year}-12-31`;
+    return {
+      range: "year",
+      month: null,
+      year,
+      start: `${year}-01-01T00:00:00+01:00`,
+      end: `${Number(year) + 1}-01-01T00:00:00+01:00`,
+      endDate,
+      isPartial: today < endDate,
+    };
+  }
+
+  if (!month || !MONTH_RE.test(month) || month < LAUNCH_YM || month > currentYm) {
+    return { error: "Neplatný mesiac." };
+  }
+  const bounds = monthBounds(month);
+  return {
+    range: "month",
+    month,
+    year: null,
+    start: bounds.start,
+    end: bounds.end,
+    endDate: bounds.endDate,
+    isPartial: today.slice(0, 7) === month,
+  };
+}
+
 function skDate(iso: string | null): string {
   if (!iso) return "—";
   const [y, m, d] = iso.slice(0, 10).split("-");
@@ -140,21 +228,25 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const mode: MerScorecardMode =
-    url.searchParams.get("mode") === "mtd" ? "mtd" : "completed";
-  const month = resolveScorecardMonth(mode);
-  const bounds = monthBounds(month);
   const today = bratislavaToday();
-  const isMtd = mode === "mtd";
-  const coveredThrough = isMtd && today < bounds.endDate ? today : bounds.endDate;
+  const period = resolveOverviewPeriod(url, today);
+  if ("error" in period) {
+    return NextResponse.json(
+      { error: period.error },
+      { status: 400, headers: jsonNoStoreHeaders }
+    );
+  }
+  const coveredThrough = period.isPartial && today < period.endDate ? today : period.endDate;
+  const dateFrom = period.start.slice(0, 10);
+  const dateTo = period.end.slice(0, 10);
 
   const orderPath =
-    "shopify_orders?select=utm_source,utm_medium,total_price_net,financial_status" +
-    `&created_at=gte.${encodeURIComponent(bounds.start)}` +
-    `&created_at=lt.${encodeURIComponent(bounds.end)}`;
+    "shopify_orders?select=utm_source,utm_medium,total_price,total_price_net,financial_status" +
+    `&created_at=gte.${encodeURIComponent(period.start)}` +
+    `&created_at=lt.${encodeURIComponent(period.end)}`;
   const metaPath =
     "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
-    `&report_date=gte.${month}-01&report_date=lt.${bounds.end.slice(0, 10)}`;
+    `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`;
 
   const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes] =
     await Promise.all([
@@ -164,19 +256,27 @@ export async function GET(request: Request) {
         supabaseUrl,
         serviceKey,
         "get_shopify_marketing_mer_dashboard",
-        { p_range: "month", p_month: month }
+        period.range === "month"
+          ? { p_range: "month", p_month: period.month }
+          : { p_range: "year", p_year: period.year }
       ),
       supabasePostgrestRpc<MonthlyCustomers>(
         supabaseUrl,
         serviceKey,
         "get_shopify_monthly_new_vs_returning_dashboard",
-        { p_range: "month", p_month: month }
+        period.range === "month"
+          ? { p_range: "month", p_month: period.month }
+          : { p_range: "year", p_year: period.year }
       ),
       supabasePostgrestGet<SpendSnap[]>(
         supabaseUrl,
         serviceKey,
-        "bigdharma_spend_snapshots?select=pasted_at,price_eur" +
-          `&period_month=eq.${month}-01&order=pasted_at.desc&limit=1`
+        period.range === "month"
+          ? "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur" +
+              `&period_month=eq.${period.month}-01&order=pasted_at.desc&limit=1`
+          : "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur" +
+              `&period_month=gte.${period.year}-01-01&period_month=lt.${Number(period.year) + 1}-01-01` +
+              "&order=pasted_at.desc&limit=200"
       ),
       supabasePostgrestGet<{ report_date: string }[]>(
         supabaseUrl,
@@ -197,7 +297,7 @@ export async function GET(request: Request) {
         supabaseUrl,
         serviceKey,
         "shopify_sessions_daily?select=report_date,sessions" +
-          `&report_date=gte.${month}-01&report_date=lt.${bounds.end.slice(0, 10)}`
+          `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`
       ),
     ]);
 
@@ -214,7 +314,10 @@ export async function GET(request: Request) {
     );
   }
 
-  const buckets = new Map<MarketingChannelId, { orders: number; net: number }>();
+  const buckets = new Map<
+    MarketingChannelId,
+    { orders: number; net: number; gross: number }
+  >();
   for (const id of [
     "meta",
     "google",
@@ -224,17 +327,28 @@ export async function GET(request: Request) {
     "unknown",
     "other",
   ] as const) {
-    buckets.set(id, { orders: 0, net: 0 });
+    buckets.set(id, { orders: 0, net: 0, gross: 0 });
   }
+  let paidOrders = 0;
+  let netMissing = 0;
   for (const row of ordersRes.data) {
     const status = (row.financial_status || "").toUpperCase();
     if (!PAID.has(status)) continue;
     const id = marketingChannelId(row.utm_source, row.utm_medium);
     const bucket = buckets.get(id);
     if (!bucket) continue;
+    paidOrders += 1;
     bucket.orders += 1;
-    bucket.net += num(row.total_price_net);
+    bucket.gross += num(row.total_price);
+    if (row.total_price_net == null) netMissing += 1;
+    else bucket.net += num(row.total_price_net);
   }
+  const revenueBasis: "net" | "gross" =
+    paidOrders > 0 && netMissing === paidOrders ? "gross" : "net";
+  const channelValue = (id: MarketingChannelId) => {
+    const bucket = buckets.get(id)!;
+    return revenueBasis === "gross" ? bucket.gross : bucket.net;
+  };
 
   let metaPlatformValue = 0;
   let metaPlatformPurchases = 0;
@@ -251,17 +365,36 @@ export async function GET(request: Request) {
 
   const kpis = merRes.data.kpis;
   const revenue = round2(
-    Array.from(buckets.values()).reduce((sum, bucket) => sum + bucket.net, 0)
+    Array.from(buckets.values()).reduce(
+      (sum, bucket) => sum + (revenueBasis === "gross" ? bucket.gross : bucket.net),
+      0
+    )
   );
-  const metaSpend = round2(num(kpis.meta_spend));
-  const googleSpend = round2(num(kpis.google_spend));
-  const fees = round2(
-    num(kpis.meta_agency_fee) + num(kpis.google_agency_fee) + num(kpis.other_fees)
+  const spendAvailable = period.endDate >= SPEND_FROM;
+  const metaSpend = spendAvailable ? round2(num(kpis.meta_spend)) : null;
+  const googleSpend = spendAvailable ? round2(num(kpis.google_spend)) : null;
+  const fees = spendAvailable
+    ? round2(
+        num(kpis.meta_agency_fee) + num(kpis.google_agency_fee) + num(kpis.other_fees)
+      )
+    : null;
+  const snapsByMonth = new Map<string, SpendSnap>();
+  for (const row of snapRes.data ?? []) {
+    const key = (row.period_month || "").slice(0, 7);
+    if (!key) continue;
+    const prev = snapsByMonth.get(key);
+    if (!prev || row.pasted_at > prev.pasted_at) snapsByMonth.set(key, row);
+  }
+  const snaps = Array.from(snapsByMonth.values());
+  const bigdharmaSpend = snaps.length
+    ? round2(snaps.reduce((sum, row) => sum + num(row.price_eur), 0))
+    : null;
+  const bigdharmaPastedAt = snaps.reduce<string | null>(
+    (max, row) => (max == null || row.pasted_at > max ? row.pasted_at : max),
+    null
   );
-  const snap = snapRes.data?.[0] ?? null;
-  const bigdharmaSpend = snap ? round2(num(snap.price_eur)) : null;
   const totalMkt = round2(
-    metaSpend + googleSpend + fees + (bigdharmaSpend ?? 0)
+    (metaSpend ?? 0) + (googleSpend ?? 0) + (fees ?? 0) + (bigdharmaSpend ?? 0)
   );
 
   const metaThrough = metaMaxRes.data?.[0]?.report_date ?? null;
@@ -287,11 +420,46 @@ export async function GET(request: Request) {
       `Účtovný denník siaha do ${skDate(journalThrough)}. Google nad tento dátum je z banky, ak platba odišla. Poplatky sú len tie, ktoré sa dajú doplniť z faktúry alebo mesačného odhadu.`
     );
   }
-  if (bigdharmaSpend == null) {
-    gaps.push("BigDharma spend za tento mesiac nie je vložený. Do súčtu marketingu sa nepočíta.");
+  if (revenueBasis === "gross") {
+    gaps.push(
+      "Daň na týchto objednávkach nie je uložená. Tržby v prehľade sú s DPH."
+    );
+  } else if (netMissing > 0) {
+    gaps.push(
+      `U ${netMissing} objednávok chýba daň, do tržieb bez DPH sa nepočítali.`
+    );
+  }
+  if (period.endDate < SPEND_FROM) {
+    gaps.push(
+      "Spend Meta, Google a poplatky je v tomto prehľade od januára 2026. Tento výber ukazuje Shopify objednávky."
+    );
+  }
+  const currentYm = today.slice(0, 7);
+  const periodFrom = period.range === "month" ? period.month! : `${period.year}-01`;
+  const periodTo =
+    period.range === "month"
+      ? period.month!
+      : period.year === today.slice(0, 4)
+        ? currentYm
+        : `${period.year}-12`;
+  const bigdharmaFrom = periodFrom > BIGDHARMA_FROM ? periodFrom : BIGDHARMA_FROM;
+  const bigdharmaTo = periodTo < currentYm ? periodTo : currentYm;
+  if (bigdharmaFrom <= bigdharmaTo) {
+    const missing = listMonths(bigdharmaFrom, bigdharmaTo).filter(
+      (ym) => !snapsByMonth.has(ym)
+    );
+    if (missing.length === listMonths(bigdharmaFrom, bigdharmaTo).length) {
+      gaps.push(
+        "BigDharma spend za toto obdobie nie je vložený. Do súčtu marketingu sa nepočíta."
+      );
+    } else if (missing.length > 0) {
+      gaps.push(
+        `BigDharma spend chýba za ${missing.map(monthName).join(", ")}. Do súčtu ide len vložený spend.`
+      );
+    }
   }
   if (sessions === 0) {
-    gaps.push("Shopify sessions za tento mesiac nie sú, konverzný pomer shopu sa nedá spočítať.");
+    gaps.push("Shopify sessions za toto obdobie nie sú, konverzný pomer shopu sa nedá spočítať.");
   } else if (sessionThrough && sessionThrough < coveredThrough) {
     gaps.push(`Shopify sessions siahajú do ${skDate(sessionThrough)}.`);
   }
@@ -326,7 +494,7 @@ export async function GET(request: Request) {
       label: "Meta",
       spend: metaSpend,
       orders: metaUtm.orders,
-      net: round2(metaUtm.net),
+      net: round2(channelValue("meta")),
       inTotal: true,
       kind: "channel",
     }),
@@ -344,7 +512,7 @@ export async function GET(request: Request) {
       label: "Google",
       spend: googleSpend,
       orders: buckets.get("google")!.orders,
-      net: round2(buckets.get("google")!.net),
+      net: round2(channelValue("google")),
       inTotal: true,
       kind: "channel",
     }),
@@ -353,7 +521,7 @@ export async function GET(request: Request) {
       label: "BigDharma",
       spend: bigdharmaSpend,
       orders: buckets.get("bigdharma")!.orders,
-      net: round2(buckets.get("bigdharma")!.net),
+      net: round2(channelValue("bigdharma")),
       inTotal: bigdharmaSpend != null,
       kind: "channel",
     }),
@@ -362,7 +530,7 @@ export async function GET(request: Request) {
       label: "Email",
       spend: null,
       orders: buckets.get("email")!.orders,
-      net: round2(buckets.get("email")!.net),
+      net: round2(channelValue("email")),
       inTotal: false,
       kind: "channel",
     }),
@@ -371,7 +539,7 @@ export async function GET(request: Request) {
       label: "Direct",
       spend: null,
       orders: buckets.get("direct")!.orders,
-      net: round2(buckets.get("direct")!.net),
+      net: round2(channelValue("direct")),
       inTotal: false,
       kind: "channel",
     }),
@@ -380,7 +548,7 @@ export async function GET(request: Request) {
       label: "Bez zdroja",
       spend: null,
       orders: buckets.get("unknown")!.orders,
-      net: round2(buckets.get("unknown")!.net),
+      net: round2(channelValue("unknown")),
       inTotal: false,
       kind: "channel",
     }),
@@ -389,7 +557,7 @@ export async function GET(request: Request) {
       label: "Ostatné",
       spend: null,
       orders: buckets.get("other")!.orders,
-      net: round2(buckets.get("other")!.net),
+      net: round2(channelValue("other")),
       inTotal: false,
       kind: "channel",
     }),
@@ -407,35 +575,62 @@ export async function GET(request: Request) {
   const customers = (() => {
     const data = customersRes.data;
     if (!data?.months?.length) return null;
-    const index = data.months.findIndex((value) => value.slice(0, 7) === month);
-    if (index < 0) return null;
+    if (period.range === "month") {
+      const index = data.months.findIndex((value) => value.slice(0, 7) === period.month);
+      if (index < 0) return null;
+      return {
+        newCustomers: data.newCustomers?.[index] ?? 0,
+        returningCustomers: data.returningCustomers?.[index] ?? 0,
+        pctNew: data.pctNewCustomers?.[index] ?? null,
+        newRevenue: round2(num(data.newRevenue?.[index])),
+        returningRevenue: round2(num(data.returningRevenue?.[index])),
+      };
+    }
+    let newCustomers = 0;
+    let newRevenue = 0;
+    let returningRevenue = 0;
+    let any = false;
+    data.months.forEach((value, index) => {
+      if (period.year && !value.startsWith(period.year)) return;
+      any = true;
+      newCustomers += num(data.newCustomers?.[index]);
+      newRevenue += num(data.newRevenue?.[index]);
+      returningRevenue += num(data.returningRevenue?.[index]);
+    });
+    if (!any) return null;
     return {
-      newCustomers: data.newCustomers?.[index] ?? 0,
-      returningCustomers: data.returningCustomers?.[index] ?? 0,
-      pctNew: data.pctNewCustomers?.[index] ?? null,
-      newRevenue: round2(num(data.newRevenue?.[index])),
-      returningRevenue: round2(num(data.returningRevenue?.[index])),
+      newCustomers,
+      returningCustomers: null,
+      pctNew: null,
+      newRevenue: round2(newRevenue),
+      returningRevenue: round2(returningRevenue),
     };
   })();
 
-  const shopOrders = num(kpis.orders);
+  const shopOrders = Array.from(buckets.values()).reduce(
+    (sum, bucket) => sum + bucket.orders,
+    0
+  );
 
   return NextResponse.json(
     {
-      month,
-      mode,
-      isMtd,
+      range: period.range,
+      month: period.month,
+      year: period.year,
+      isPartial: period.isPartial,
+      revenue_basis: revenueBasis,
       revenue,
       orders: shopOrders,
       total_mkt: totalMkt,
-      mer: totalMkt > 0 ? round2(revenue / totalMkt) : null,
-      blended_pno_pct: revenue > 0 ? round1((100 * totalMkt) / revenue) : null,
+      mer: spendAvailable && totalMkt > 0 ? round2(revenue / totalMkt) : null,
+      blended_pno_pct:
+        spendAvailable && revenue > 0 ? round1((100 * totalMkt) / revenue) : null,
       includes_bigdharma: bigdharmaSpend != null,
       meta_csv_spend: round2(metaRowsSpend),
       sessions: sessions > 0 ? sessions : null,
       store_cr_pct:
         sessions > 0 ? round2((100 * shopOrders) / sessions) : null,
-      bigdharma_pasted_at: snap?.pasted_at ?? null,
+      bigdharma_pasted_at: bigdharmaPastedAt,
       shopify_synced_at: syncRes.data?.[0]?.last_success_at ?? null,
       meta_through: metaThrough,
       journal_through: journalThrough,

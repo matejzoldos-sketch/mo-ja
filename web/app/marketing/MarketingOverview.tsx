@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { resolveScorecardMonth } from "@/lib/marketingMerScorecard";
-
-type Mode = "completed" | "mtd";
+import { PeriodFilterMenu } from "@/app/components/PeriodFilterMenu";
+import {
+  periodFilterApiQuery,
+  type PeriodFilter,
+} from "@/lib/dashboardPeriodFilter";
+import { lastCompletedCalendarYm } from "@/lib/marketingMerScorecard";
 
 type ChannelRow = {
   id: string;
@@ -19,16 +22,18 @@ type ChannelRow = {
 
 type Customers = {
   newCustomers: number;
-  returningCustomers: number;
+  returningCustomers: number | null;
   pctNew: number | null;
   newRevenue: number;
   returningRevenue: number;
 };
 
 type Payload = {
-  month: string;
-  mode: Mode;
-  isMtd: boolean;
+  range: "month" | "year";
+  month: string | null;
+  year: string | null;
+  isPartial: boolean;
+  revenue_basis: "net" | "gross";
   revenue: number;
   orders: number;
   total_mkt: number;
@@ -43,11 +48,6 @@ type Payload = {
   channels: ChannelRow[];
   customers: Customers | null;
 };
-
-const MODE_OPTIONS: { key: Mode; month: string }[] = [
-  { key: "completed", month: resolveScorecardMonth("completed") },
-  { key: "mtd", month: resolveScorecardMonth("mtd") },
-];
 
 function formatMoney(n: number | null | undefined): string {
   if (n == null) return "—";
@@ -96,7 +96,10 @@ function formatPct(n: number | null | undefined): string {
 }
 
 export default function MarketingOverview() {
-  const [mode, setMode] = useState<Mode>("completed");
+  const [period, setPeriod] = useState<PeriodFilter>({
+    range: "month",
+    month: lastCompletedCalendarYm(),
+  });
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -109,7 +112,7 @@ export default function MarketingOverview() {
     setErr(null);
     try {
       const res = await fetch(
-        `/api/marketing/overview?mode=${mode}&_=${Date.now()}`,
+        `/api/marketing/overview?${periodFilterApiQuery(period)}&_=${Date.now()}`,
         { credentials: "same-origin" }
       );
       if (!res.ok) {
@@ -123,14 +126,14 @@ export default function MarketingOverview() {
     } finally {
       setLoading(false);
     }
-  }, [mode]);
+  }, [period]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   async function savePaste() {
-    if (!data) return;
+    if (!data?.month) return;
     setSaving(true);
     setPasteErr(null);
     try {
@@ -154,26 +157,22 @@ export default function MarketingOverview() {
   return (
     <div className="marketing-overview">
       <div className="marketing-overview__head">
-        <div
-          className="marketing-overview__switch"
-          role="group"
-          aria-label="Mesiac"
-        >
-          {MODE_OPTIONS.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              className={mode === opt.key ? "is-active" : undefined}
-              aria-pressed={mode === opt.key}
-              onClick={() => setMode(opt.key)}
-            >
-              {formatMonth(opt.month)}
-            </button>
-          ))}
-        </div>
+        <PeriodFilterMenu
+          className="period-filter period-filter--range marketing-overview__period"
+          period={period}
+          onChange={setPeriod}
+          rangeOrder={[]}
+          ariaLabel="Obdobie"
+        />
         {data ? (
           <p className="marketing-overview__lead">
-            {data.isMtd ? "Priebeh mesiaca. " : "Uzavretý mesiac. "}
+            {data.range === "year"
+              ? data.isPartial
+                ? "Priebeh roka. "
+                : "Uzavretý rok. "
+              : data.isPartial
+                ? "Priebeh mesiaca. "
+                : "Uzavretý mesiac. "}
             Shopify sync {formatWhen(data.shopify_synced_at)}.
             {data.sessions != null
               ? ` Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
@@ -190,7 +189,9 @@ export default function MarketingOverview() {
 
           <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
             <div className="kpi-card">
-              <span className="kpi-card__label">Tržby bez DPH</span>
+              <span className="kpi-card__label">
+                {data.revenue_basis === "gross" ? "Tržby s DPH" : "Tržby bez DPH"}
+              </span>
               <strong className="kpi-card__value">{formatMoney(data.revenue)}</strong>
               <span className="kpi-card__suffix">{formatInt(data.orders)} objednávok</span>
             </div>
@@ -239,7 +240,9 @@ export default function MarketingOverview() {
                     <th>Kanál</th>
                     <th className="num">Spend</th>
                     <th className="num">Objednávky</th>
-                    <th className="num">Net</th>
+                    <th className="num">
+                      {data.revenue_basis === "gross" ? "S DPH" : "Net"}
+                    </th>
                     <th className="num">ROAS</th>
                     <th className="num">CPA</th>
                   </tr>
@@ -286,23 +289,30 @@ export default function MarketingOverview() {
                     {formatInt(data.customers.newCustomers)}
                   </strong>
                   <span className="kpi-card__suffix">
-                    {formatMoney(data.customers.newRevenue)} ·{" "}
-                    {formatPct(data.customers.pctNew)} z zákazníkov
+                    {formatMoney(data.customers.newRevenue)}
+                    {data.customers.pctNew != null
+                      ? ` · ${formatPct(data.customers.pctNew)} z zákazníkov`
+                      : ""}
                   </span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-card__label">Vracajúci sa</span>
                   <strong className="kpi-card__value">
-                    {formatInt(data.customers.returningCustomers)}
+                    {data.customers.returningCustomers != null
+                      ? formatInt(data.customers.returningCustomers)
+                      : formatMoney(data.customers.returningRevenue)}
                   </strong>
                   <span className="kpi-card__suffix">
-                    {formatMoney(data.customers.returningRevenue)}
+                    {data.customers.returningCustomers != null
+                      ? formatMoney(data.customers.returningRevenue)
+                      : "tržby za celé obdobie"}
                   </span>
                 </div>
               </div>
             </section>
           ) : null}
 
+          {data.range === "month" && data.month ? (
           <section className="table-card">
             <h2>BigDharma paste</h2>
             <p className="bigdharma-panel__note">
@@ -340,6 +350,12 @@ export default function MarketingOverview() {
               {pasteErr ? <p className="msg msg--error">{pasteErr}</p> : null}
             </form>
           </section>
+          ) : (
+            <p className="bigdharma-panel__note">
+              BigDharma spend sa vkladá po mesiacoch. V ročnom pohľade sa sčítajú
+              posledné paste jednotlivých mesiacov.
+            </p>
+          )}
         </>
       ) : null}
     </div>
