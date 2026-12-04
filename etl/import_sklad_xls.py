@@ -27,36 +27,54 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_XLSX = ROOT / "docs" / "MO-JA_report_2026.xlsx"
 SHEET = "Sklad_sumár"
 
-# Swiss Point „Stav na konci mesiaca“ (R3 hlavička)
+# Swiss Point „Zostatok skladu“ — R2 produkt, R3 Príjem/Výdaj/Stav na konci mesiaca.
+# Po pridaní Broskyňa/Višňa sa blok posunul (Citrón 28–30, Berry 31–33, Broskyňa 34–36,
+# Višňa 37–39, Ananás 40–42). Staré pevné indexy 22–30 čítali Shopify/iné stĺpce.
 PRODUCTS = (
     {
         "product_key": "phase_plus_citron",
         "product_label": "PHASE PLUS - Citrón",
-        "in_col": 22,
-        "out_col": 23,
-        "end_col": 24,
-    },
-    {
-        "product_key": "phase_plus_berry",
-        "product_label": "PHASE PLUS - Very Berry",
-        "in_col": 25,
-        "out_col": 26,
-        "end_col": 27,
-    },
-    {
-        "product_key": "phase_ananas",
-        "product_label": "PHASE - Ananás",
         "in_col": 28,
         "out_col": 29,
         "end_col": 30,
     },
+    {
+        "product_key": "phase_plus_berry",
+        "product_label": "PHASE PLUS - Very Berry",
+        "in_col": 31,
+        "out_col": 32,
+        "end_col": 33,
+    },
+    {
+        "product_key": "phase_plus_broskyna",
+        "product_label": "PHASE PLUS - Broskyňa",
+        "in_col": 34,
+        "out_col": 35,
+        "end_col": 36,
+    },
+    {
+        "product_key": "phase_plus_visna",
+        "product_label": "PHASE PLUS - Višňa",
+        "in_col": 37,
+        "out_col": 38,
+        "end_col": 39,
+    },
+    {
+        "product_key": "phase_ananas",
+        "product_label": "PHASE - Ananás",
+        "in_col": 40,
+        "out_col": 41,
+        "end_col": 42,
+    },
 )
 
-# Výdaj Shopify (R2) — mesačné odpisy z e-shopu
+# Výdaj Shopify (R2 od stĺpca 18) — mesačné odpisy z e-shopu
 SHOPIFY_OUT_COLS = {
-    "phase_plus_citron": 16,
-    "phase_plus_berry": 17,
-    "phase_ananas": 18,
+    "phase_plus_citron": 20,
+    "phase_plus_berry": 21,
+    "phase_plus_broskyna": 22,
+    "phase_plus_visna": 23,
+    "phase_ananas": 24,
 }
 
 log = logging.getLogger("import_sklad_xls")
@@ -133,6 +151,13 @@ def extract_sklad(xlsx_path: Path, sheet_name: str = SHEET) -> list[dict]:
             shopify_out = (
                 _to_number(ws.cell(r, shopify_col).value) if shopify_col else None
             )
+            # Skip empty planning rows (Nov/Dec formulas that copy end stock with no movement).
+            if (
+                stock_in is None
+                and (stock_out is None or stock_out == 0)
+                and (shopify_out is None or shopify_out == 0)
+            ):
+                continue
 
             rows_out.append(
                 {
