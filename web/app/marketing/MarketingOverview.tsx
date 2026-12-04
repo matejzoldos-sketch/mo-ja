@@ -283,38 +283,26 @@ export default function MarketingOverview() {
               </span>
             </div>
             {data.customers ? (
-              <div className="kpi-card marketing-overview__customers">
-                <span className="kpi-card__label">
-                  Zákazníci
-                  {data.customers.returningCustomers != null && data.customers.pctNew != null
-                    ? ` · ${formatPct(data.customers.pctNew)} nových`
-                    : ` · ${formatInt(data.customers.newCustomers)} nových`}
-                </span>
-                <div className="marketing-overview__split">
+              <div className="kpi-card">
+                <span className="kpi-card__label">Zákazníci</span>
+                <strong
+                  className={
+                    data.customers.returningCustomers != null
+                      ? "kpi-card__value"
+                      : "kpi-card__value kpi-card__value--pair"
+                  }
+                >
                   {data.customers.returningCustomers != null ? (
-                    <>
-                      <div>
-                        <strong>{formatInt(data.customers.newCustomers)}</strong>
-                        <span>noví · {formatMoney(data.customers.newRevenue)}</span>
-                      </div>
-                      <div>
-                        <strong>{formatInt(data.customers.returningCustomers)}</strong>
-                        <span>vracajúci · {formatMoney(data.customers.returningRevenue)}</span>
-                      </div>
-                    </>
+                    `${formatInt(data.customers.newCustomers)} / ${formatInt(data.customers.returningCustomers)}`
                   ) : (
                     <>
-                      <div>
-                        <strong>{formatMoney(data.customers.newRevenue)}</strong>
-                        <span>noví</span>
-                      </div>
-                      <div>
-                        <strong>{formatMoney(data.customers.returningRevenue)}</strong>
-                        <span>vracajúci</span>
-                      </div>
+                      {formatMoney(data.customers.newRevenue)}
+                      <br />
+                      {formatMoney(data.customers.returningRevenue)}
                     </>
                   )}
-                </div>
+                </strong>
+                <span className="kpi-card__suffix">noví / vracajúci</span>
               </div>
             ) : null}
           </div>
