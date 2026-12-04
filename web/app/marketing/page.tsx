@@ -4,7 +4,7 @@ import MarketingClient from "./MarketingClient";
 
 export const metadata: Metadata = {
   title: "MO–JA marketing",
-  description: "MER — revenue, ads, fees a marketing efficiency",
+  description: "Jeden marketing: tržby, spend kanálov a Shopify UTM",
 };
 
 export default function MarketingPage() {

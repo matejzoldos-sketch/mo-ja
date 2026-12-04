@@ -579,6 +579,10 @@ a:hover {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.kpi-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .mer-scorecards {
   display: flex;
   flex-direction: column;
@@ -753,11 +757,87 @@ a:hover {
   font-weight: 500;
 }
 
+.bigdharma-panel {
+  margin-top: 28px;
+}
+
+.bigdharma-panel__note {
+  margin: -8px 0 16px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.bigdharma-panel__kpis {
+  margin-bottom: 16px;
+}
+
+.bigdharma-paste {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 20px;
+}
+
+.bigdharma-paste__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.bigdharma-paste__month,
+.bigdharma-paste__text {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.bigdharma-paste__text {
+  width: 100%;
+  resize: vertical;
+  min-height: 140px;
+}
+
+.marketing-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.marketing-overview__lead {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.marketing-overview__kpis {
+  margin: 0;
+}
+
+.marketing-overview__gaps {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.marketing-overview__platform td {
+  color: var(--text-muted);
+}
+
 .marketing-mer__toolbar {
   padding-left: 0;
   padding-right: 0;
   padding-bottom: 0;
   margin-bottom: 1rem;
+  justify-content: flex-start;
 }
 
 .marketing-mer__toolbar .site-toolbar__filters {
@@ -838,17 +918,20 @@ a:hover {
   word-break: break-word;
 }
 
-.kpi-grid--secondary .kpi-card {
+.kpi-grid--secondary .kpi-card,
+.kpi-grid--four .kpi-card {
   min-height: 88px;
   padding: 14px 16px;
 }
 
-.kpi-grid--secondary .kpi-card__label {
+.kpi-grid--secondary .kpi-card__label,
+.kpi-grid--four .kpi-card__label {
   font-size: 0.75rem;
   line-height: 1.3;
 }
 
-.kpi-grid--secondary .kpi-card__value {
+.kpi-grid--secondary .kpi-card__value,
+.kpi-grid--four .kpi-card__value {
   font-size: clamp(1.05rem, 1.35vw, 1.35rem);
 }
 
@@ -869,7 +952,8 @@ a:hover {
     grid-template-columns: 1fr;
   }
 
-  .kpi-grid--secondary {
+  .kpi-grid--secondary,
+  .kpi-grid--four {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -883,6 +967,7 @@ a:hover {
   .kpi-grid--hero-2,
   .kpi-grid--account,
   .kpi-grid--secondary,
+  .kpi-grid--four,
   .kpi-grid--mer-primary {
     grid-template-columns: 1fr;
   }

@@ -39,7 +39,7 @@ const SECTIONS: {
 ];
 
 /** Dočasne skryté v hlavnom menu — stránka /insighty ostáva dostupná priamo. */
-const HIDDEN_NAV_SECTIONS = new Set<DashboardSection>(["insighty"]);
+const HIDDEN_NAV_SECTIONS = new Set<DashboardSection>(["insighty", "scaling"]);
 
 const NAV_SECTIONS = SECTIONS.filter((s) => !HIDDEN_NAV_SECTIONS.has(s.id));
 

@@ -1,16 +1,5 @@
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import ScalingClient from "./ScalingClient";
-
-export const metadata: Metadata = {
-  title: "MO–JA · Meta Performance",
-  description: "Meta Ads výkonnosť a rozhodnutie o spende",
-};
+import { redirect } from "next/navigation";
 
 export default function ScalingPage() {
-  return (
-    <Suspense fallback={<p className="msg main-wrap">Načítavam…</p>}>
-      <ScalingClient />
-    </Suspense>
-  );
+  redirect("/marketing");
 }

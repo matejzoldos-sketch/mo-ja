@@ -1,7 +1,7 @@
 "use client";
 
 import { HeaderBrand, HeaderSectionSelect } from "../components/HeaderNav";
-import MarketingMerPanel from "./MarketingMerPanel";
+import MarketingOverview from "./MarketingOverview";
 
 export default function MarketingClient() {
   return (
@@ -16,7 +16,7 @@ export default function MarketingClient() {
       </header>
 
       <main className="main-wrap">
-        <MarketingMerPanel />
+        <MarketingOverview />
       </main>
     </>
   );
