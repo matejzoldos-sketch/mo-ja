@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { PeriodFilterMenu } from "@/app/components/PeriodFilterMenu";
 import {
+  DASHBOARD_LAUNCH_YM,
   periodFilterApiQuery,
   type PeriodFilter,
 } from "@/lib/dashboardPeriodFilter";
-import { lastCompletedCalendarYm } from "@/lib/marketingMerScorecard";
+import { lastCompletedCalendarYm, resolveScorecardMonth } from "@/lib/marketingMerScorecard";
+import {
+  MER_GOAL_MIN,
+  MER_PNO_MAX_PCT,
+  MER_REVENUE_GOAL,
+  getMerTargetsForMonth,
+} from "@/lib/marketingMerTargets";
 
 type ChannelRow = {
   id: string;
@@ -90,6 +97,22 @@ function formatRatio(n: number | null): string {
   return `${n.toFixed(2).replace(".", ",")}×`;
 }
 
+function monthsInView(data: Payload): number {
+  if (data.range === "month") return 1;
+  const year = Number(data.year);
+  if (!year) return 1;
+  const [launchY, launchM] = DASHBOARD_LAUNCH_YM.split("-").map(Number);
+  const [curY, curM] = resolveScorecardMonth("mtd").split("-").map(Number);
+  const start = year === launchY ? launchM : 1;
+  const end = year < curY ? 12 : year === curY ? curM : start;
+  return Math.max(1, end - start + 1);
+}
+
+function goalClass(ok: boolean | null): string {
+  if (ok == null) return "kpi-card__goal";
+  return ok ? "kpi-card__goal kpi-card__goal--ok" : "kpi-card__goal kpi-card__goal--over";
+}
+
 function formatPct(n: number | null | undefined): string {
   if (n == null) return "—";
   return `${n.toFixed(1).replace(".", ",")} %`;
@@ -154,6 +177,14 @@ export default function MarketingOverview() {
     }
   }
 
+  const months = data ? monthsInView(data) : 1;
+  const revenueTarget =
+    data?.revenue_basis === "net" ? MER_REVENUE_GOAL * months : null;
+  const spendKnown = data != null && (data.mer != null || data.blended_pno_pct != null);
+  const mktLimit = data
+    ? getMerTargetsForMonth(data.month ?? data.year ?? "", data.revenue).total_mkt_spend
+    : null;
+
   return (
     <div className="marketing-overview">
       <div className="marketing-overview__head">
@@ -200,6 +231,12 @@ export default function MarketingOverview() {
               </span>
               <strong className="kpi-card__value">{formatMoney(data.revenue)}</strong>
               <span className="kpi-card__suffix">{formatInt(data.orders)} objednávok</span>
+              {revenueTarget != null ? (
+                <span className={goalClass(data.revenue >= revenueTarget)}>
+                  cieľ {formatMoney(revenueTarget)}
+                  {data.range === "year" ? ` · ${months} mes.` : ""}
+                </span>
+              ) : null}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">Marketing</span>
@@ -209,11 +246,25 @@ export default function MarketingOverview() {
                   ? "Meta, Google, fee, BigDharma"
                   : "Meta, Google, fee · bez BigDharma"}
               </span>
+              {data.revenue_basis === "net" && mktLimit != null ? (
+                <span
+                  className={goalClass(
+                    spendKnown ? data.total_mkt <= mktLimit : null
+                  )}
+                >
+                  max {formatMoney(mktLimit)} · {MER_PNO_MAX_PCT} % tržieb
+                </span>
+              ) : (
+                <span className="kpi-card__goal">max {MER_PNO_MAX_PCT} % tržieb</span>
+              )}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">MER</span>
               <strong className="kpi-card__value">{formatRatio(data.mer)}</strong>
               <span className="kpi-card__suffix">tržby / marketing</span>
+              <span className={goalClass(data.mer == null ? null : data.mer >= MER_GOAL_MIN)}>
+                cieľ ≥ {formatRatio(MER_GOAL_MIN)}
+              </span>
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">Blended PNO</span>
@@ -221,32 +272,48 @@ export default function MarketingOverview() {
                 {formatPct(data.blended_pno_pct)}
               </strong>
               <span className="kpi-card__suffix">marketing / tržby</span>
+              <span
+                className={goalClass(
+                  data.blended_pno_pct == null
+                    ? null
+                    : data.blended_pno_pct <= MER_PNO_MAX_PCT
+                )}
+              >
+                max {formatPct(MER_PNO_MAX_PCT)}
+              </span>
             </div>
             {data.customers ? (
               <div className="kpi-card marketing-overview__customers">
                 <span className="kpi-card__label">
                   Zákazníci
-                  {data.customers.pctNew != null
+                  {data.customers.returningCustomers != null && data.customers.pctNew != null
                     ? ` · ${formatPct(data.customers.pctNew)} nových`
-                    : ""}
+                    : ` · ${formatInt(data.customers.newCustomers)} nových`}
                 </span>
                 <div className="marketing-overview__split">
-                  <div>
-                    <strong>{formatInt(data.customers.newCustomers)}</strong>
-                    <span>noví · {formatMoney(data.customers.newRevenue)}</span>
-                  </div>
-                  <div>
-                    <strong>
-                      {data.customers.returningCustomers != null
-                        ? formatInt(data.customers.returningCustomers)
-                        : formatMoney(data.customers.returningRevenue)}
-                    </strong>
-                    <span>
-                      {data.customers.returningCustomers != null
-                        ? `vracajúci · ${formatMoney(data.customers.returningRevenue)}`
-                        : "vracajúci, tržby"}
-                    </span>
-                  </div>
+                  {data.customers.returningCustomers != null ? (
+                    <>
+                      <div>
+                        <strong>{formatInt(data.customers.newCustomers)}</strong>
+                        <span>noví · {formatMoney(data.customers.newRevenue)}</span>
+                      </div>
+                      <div>
+                        <strong>{formatInt(data.customers.returningCustomers)}</strong>
+                        <span>vracajúci · {formatMoney(data.customers.returningRevenue)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <strong>{formatMoney(data.customers.newRevenue)}</strong>
+                        <span>noví</span>
+                      </div>
+                      <div>
+                        <strong>{formatMoney(data.customers.returningRevenue)}</strong>
+                        <span>vracajúci</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             ) : null}
