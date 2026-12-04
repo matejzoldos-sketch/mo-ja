@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { resolveScorecardMonth } from "@/lib/marketingMerScorecard";
 
 type Mode = "completed" | "mtd";
 
@@ -43,9 +44,9 @@ type Payload = {
   customers: Customers | null;
 };
 
-const MODES: { key: Mode; label: string }[] = [
-  { key: "completed", label: "Ukončený" },
-  { key: "mtd", label: "Prebiehajúci" },
+const MODE_OPTIONS: { key: Mode; month: string }[] = [
+  { key: "completed", month: resolveScorecardMonth("completed") },
+  { key: "mtd", month: resolveScorecardMonth("mtd") },
 ];
 
 function formatMoney(n: number | null | undefined): string {
@@ -152,23 +153,33 @@ export default function MarketingOverview() {
 
   return (
     <div className="marketing-overview">
-      <div className="site-toolbar marketing-mer__toolbar">
-        <div className="site-toolbar__filters">
-          <div className="period-filter marketing-mer__scorecard-filter">
-            <select
-              className="period-filter__select"
-              value={mode}
-              aria-label="Obdobie (ukončený alebo prebiehajúci mesiac)"
-              onChange={(event) => setMode(event.target.value as Mode)}
+      <div className="marketing-overview__head">
+        <div
+          className="marketing-overview__switch"
+          role="group"
+          aria-label="Mesiac"
+        >
+          {MODE_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={mode === opt.key ? "is-active" : undefined}
+              aria-pressed={mode === opt.key}
+              onClick={() => setMode(opt.key)}
             >
-              {MODES.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              {formatMonth(opt.month)}
+            </button>
+          ))}
         </div>
+        {data ? (
+          <p className="marketing-overview__lead">
+            {data.isMtd ? "Priebeh mesiaca. " : "Uzavretý mesiac. "}
+            Shopify sync {formatWhen(data.shopify_synced_at)}.
+            {data.sessions != null
+              ? ` Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
+              : ""}
+          </p>
+        ) : null}
       </div>
 
       {loading ? <p className="msg">Načítavam marketing…</p> : null}
@@ -176,14 +187,6 @@ export default function MarketingOverview() {
 
       {data ? (
         <>
-          <p className="marketing-overview__lead">
-            {formatMonth(data.month)}
-            {data.isMtd ? " · priebeh mesiaca" : " · uzavretý mesiac"}. Shopify
-            sync {formatWhen(data.shopify_synced_at)}.
-            {data.sessions != null
-              ? ` Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
-              : ""}
-          </p>
 
           <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
             <div className="kpi-card">
