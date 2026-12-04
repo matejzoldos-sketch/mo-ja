@@ -500,7 +500,7 @@ export async function GET(request: Request) {
     }),
     row({
       id: "meta_reported",
-      label: "Meta, ich report",
+      label: "Podľa Meta Ads",
       spend: metaSpend,
       orders: metaPlatformKnown ? Math.round(metaPlatformPurchases) : null,
       net: metaPlatformKnown ? round2(metaPlatformValue) : null,

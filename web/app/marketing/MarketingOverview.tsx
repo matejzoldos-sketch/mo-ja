@@ -319,7 +319,7 @@ export default function MarketingOverview() {
             <h2>Kanály</h2>
             <p className="bigdharma-panel__note">
               Spend vedľa Shopify last-touch. ROAS a CPA sú naše tržby a
-              objednávky delené ich spendom. Riadok „Meta, ich report“ sa do
+              objednávky delené ich spendom. Riadok „Podľa Meta Ads“ sa do
               súčtu marketingu nepočíta.
             </p>
             <div className="table-scroll">
