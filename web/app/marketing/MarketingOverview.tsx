@@ -187,7 +187,13 @@ export default function MarketingOverview() {
       {data ? (
         <>
 
-          <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
+          <div
+            className={
+              data.customers
+                ? "kpi-grid kpi-grid--four kpi-grid--with-customers marketing-overview__kpis"
+                : "kpi-grid kpi-grid--four marketing-overview__kpis"
+            }
+          >
             <div className="kpi-card">
               <span className="kpi-card__label">
                 {data.revenue_basis === "gross" ? "Tržby s DPH" : "Tržby bez DPH"}
@@ -216,6 +222,34 @@ export default function MarketingOverview() {
               </strong>
               <span className="kpi-card__suffix">marketing / tržby</span>
             </div>
+            {data.customers ? (
+              <div className="kpi-card marketing-overview__customers">
+                <span className="kpi-card__label">
+                  Zákazníci
+                  {data.customers.pctNew != null
+                    ? ` · ${formatPct(data.customers.pctNew)} nových`
+                    : ""}
+                </span>
+                <div className="marketing-overview__split">
+                  <div>
+                    <strong>{formatInt(data.customers.newCustomers)}</strong>
+                    <span>noví · {formatMoney(data.customers.newRevenue)}</span>
+                  </div>
+                  <div>
+                    <strong>
+                      {data.customers.returningCustomers != null
+                        ? formatInt(data.customers.returningCustomers)
+                        : formatMoney(data.customers.returningRevenue)}
+                    </strong>
+                    <span>
+                      {data.customers.returningCustomers != null
+                        ? `vracajúci · ${formatMoney(data.customers.returningRevenue)}`
+                        : "vracajúci, tržby"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {data.gaps.length > 0 ? (
@@ -278,39 +312,6 @@ export default function MarketingOverview() {
               </table>
             </div>
           </section>
-
-          {data.customers ? (
-            <section className="table-card">
-              <h2>Noví a vracajúci sa</h2>
-              <div className="kpi-grid kpi-grid--hero marketing-overview__kpis">
-                <div className="kpi-card">
-                  <span className="kpi-card__label">Noví zákazníci</span>
-                  <strong className="kpi-card__value">
-                    {formatInt(data.customers.newCustomers)}
-                  </strong>
-                  <span className="kpi-card__suffix">
-                    {formatMoney(data.customers.newRevenue)}
-                    {data.customers.pctNew != null
-                      ? ` · ${formatPct(data.customers.pctNew)} z zákazníkov`
-                      : ""}
-                  </span>
-                </div>
-                <div className="kpi-card">
-                  <span className="kpi-card__label">Vracajúci sa</span>
-                  <strong className="kpi-card__value">
-                    {data.customers.returningCustomers != null
-                      ? formatInt(data.customers.returningCustomers)
-                      : formatMoney(data.customers.returningRevenue)}
-                  </strong>
-                  <span className="kpi-card__suffix">
-                    {data.customers.returningCustomers != null
-                      ? formatMoney(data.customers.returningRevenue)
-                      : "tržby za celé obdobie"}
-                  </span>
-                </div>
-              </div>
-            </section>
-          ) : null}
 
           {data.range === "month" && data.month ? (
           <section className="table-card">
