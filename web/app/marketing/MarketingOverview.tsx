@@ -27,14 +27,6 @@ type ChannelRow = {
   kind: "channel" | "platform" | "fee";
 };
 
-type Customers = {
-  newCustomers: number;
-  returningCustomers: number | null;
-  pctNew: number | null;
-  newRevenue: number;
-  returningRevenue: number;
-};
-
 type Payload = {
   range: "month" | "year";
   month: string | null;
@@ -53,7 +45,6 @@ type Payload = {
   shopify_synced_at: string | null;
   gaps: string[];
   channels: ChannelRow[];
-  customers: Customers | null;
 };
 
 function formatMoney(n: number | null | undefined): string {
@@ -218,13 +209,7 @@ export default function MarketingOverview() {
       {data ? (
         <>
 
-          <div
-            className={
-              data.customers
-                ? "kpi-grid kpi-grid--four kpi-grid--with-customers marketing-overview__kpis"
-                : "kpi-grid kpi-grid--four marketing-overview__kpis"
-            }
-          >
+          <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
             <div className="kpi-card">
               <span className="kpi-card__label">
                 {data.revenue_basis === "gross" ? "Tržby s DPH" : "Tržby bez DPH"}
@@ -282,29 +267,6 @@ export default function MarketingOverview() {
                 max {formatPct(MER_PNO_MAX_PCT)}
               </span>
             </div>
-            {data.customers ? (
-              <div className="kpi-card">
-                <span className="kpi-card__label">Zákazníci</span>
-                <strong
-                  className={
-                    data.customers.returningCustomers != null
-                      ? "kpi-card__value"
-                      : "kpi-card__value kpi-card__value--pair"
-                  }
-                >
-                  {data.customers.returningCustomers != null ? (
-                    `${formatInt(data.customers.newCustomers)} / ${formatInt(data.customers.returningCustomers)}`
-                  ) : (
-                    <>
-                      {formatMoney(data.customers.newRevenue)}
-                      <br />
-                      {formatMoney(data.customers.returningRevenue)}
-                    </>
-                  )}
-                </strong>
-                <span className="kpi-card__suffix">noví / vracajúci</span>
-              </div>
-            ) : null}
           </div>
 
           {data.gaps.length > 0 ? (
