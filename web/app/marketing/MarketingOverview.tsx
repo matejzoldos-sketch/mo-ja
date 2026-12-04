@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PeriodFilterMenu } from "@/app/components/PeriodFilterMenu";
+import MarketingYearChart, {
+  type MarketingYearMonth,
+} from "@/app/marketing/MarketingYearChart";
 import {
   DASHBOARD_LAUNCH_YM,
   periodFilterApiQuery,
@@ -45,6 +48,7 @@ type Payload = {
   shopify_synced_at: string | null;
   gaps: string[];
   channels: ChannelRow[];
+  monthly: MarketingYearMonth[] | null;
 };
 
 function formatMoney(n: number | null | undefined): string {
@@ -275,6 +279,10 @@ export default function MarketingOverview() {
                 <li key={gap}>{gap}</li>
               ))}
             </ul>
+          ) : null}
+
+          {data.range === "year" && data.monthly && data.monthly.length > 0 ? (
+            <MarketingYearChart months={data.monthly} />
           ) : null}
 
           <section className="table-card">

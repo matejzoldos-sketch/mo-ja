@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 const PAID = new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"]);
 
 type OrderRow = {
+  created_at: string | null;
   utm_source: string | null;
   utm_medium: string | null;
   total_price: number | string | null;
@@ -64,6 +65,18 @@ type MerKpis = {
   total_mkt_spend?: number | string | null;
 };
 
+type MerMonth = {
+  month?: string;
+  meta_spend?: number | string | null;
+  google_spend?: number | string | null;
+  fees_spend?: number | string | null;
+};
+
+type MerDashboard = {
+  kpis?: MerKpis;
+  monthly?: MerMonth[];
+};
+
 type MonthlyCustomers = {
   months?: string[];
   newRevenue?: number[];
@@ -97,6 +110,17 @@ function monthBounds(month: string): { start: string; end: string; endDate: stri
     end: `${endMonth}-01T00:00:00+01:00`,
     endDate: `${month}-${String(lastDay).padStart(2, "0")}`,
   };
+}
+
+function bratislavaYm(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Bratislava",
+    year: "numeric",
+    month: "2-digit",
+  }).format(date);
+  return formatted.slice(0, 7);
 }
 
 function bratislavaToday(): string {
@@ -241,7 +265,7 @@ export async function GET(request: Request) {
   const dateTo = period.end.slice(0, 10);
 
   const orderPath =
-    "shopify_orders?select=utm_source,utm_medium,total_price,total_price_net,financial_status" +
+    "shopify_orders?select=created_at,utm_source,utm_medium,total_price,total_price_net,financial_status" +
     `&created_at=gte.${encodeURIComponent(period.start)}` +
     `&created_at=lt.${encodeURIComponent(period.end)}`;
   const metaPath =
@@ -252,7 +276,7 @@ export async function GET(request: Request) {
     await Promise.all([
       getAll<OrderRow>(supabaseUrl, serviceKey, orderPath),
       getAll<MetaRow>(supabaseUrl, serviceKey, metaPath),
-      supabasePostgrestRpc<{ kpis?: MerKpis }>(
+      supabasePostgrestRpc<MerDashboard>(
         supabaseUrl,
         serviceKey,
         "get_shopify_marketing_mer_dashboard",
@@ -331,6 +355,7 @@ export async function GET(request: Request) {
   }
   let paidOrders = 0;
   let netMissing = 0;
+  const revenueByMonth = new Map<string, { net: number; gross: number }>();
   for (const row of ordersRes.data) {
     const status = (row.financial_status || "").toUpperCase();
     if (!PAID.has(status)) continue;
@@ -342,6 +367,12 @@ export async function GET(request: Request) {
     bucket.gross += num(row.total_price);
     if (row.total_price_net == null) netMissing += 1;
     else bucket.net += num(row.total_price_net);
+    const ym = row.created_at ? bratislavaYm(row.created_at) : null;
+    if (!ym) continue;
+    const monthBucket = revenueByMonth.get(ym) ?? { net: 0, gross: 0 };
+    monthBucket.gross += num(row.total_price);
+    if (row.total_price_net != null) monthBucket.net += num(row.total_price_net);
+    revenueByMonth.set(ym, monthBucket);
   }
   const revenueBasis: "net" | "gross" =
     paidOrders > 0 && netMissing === paidOrders ? "gross" : "net";
@@ -612,6 +643,51 @@ export async function GET(request: Request) {
     0
   );
 
+  const merByMonth = new Map<string, MerMonth>();
+  for (const row of merRes.data.monthly ?? []) {
+    if (row.month) merByMonth.set(row.month, row);
+  }
+  const chartFrom =
+    period.range === "year" && period.year
+      ? period.year === LAUNCH_YM.slice(0, 4)
+        ? LAUNCH_YM
+        : `${period.year}-01`
+      : null;
+  const chartTo =
+    period.range === "year" && period.year
+      ? period.year < today.slice(0, 4)
+        ? `${period.year}-12`
+        : today.slice(0, 7)
+      : null;
+  const monthly =
+    chartFrom && chartTo
+      ? listMonths(chartFrom, chartTo).map((ym) => {
+          const bucket = revenueByMonth.get(ym);
+          const monthRevenue = round2(
+            revenueBasis === "gross" ? bucket?.gross ?? 0 : bucket?.net ?? 0
+          );
+          const spendOn = ym >= SPEND_FROM.slice(0, 7);
+          const merRow = merByMonth.get(ym);
+          const meta = spendOn ? round2(num(merRow?.meta_spend)) : null;
+          const google = spendOn ? round2(num(merRow?.google_spend)) : null;
+          const fees = spendOn ? round2(num(merRow?.fees_spend)) : null;
+          const bigdharma = spendOn
+            ? round2(num(snapsByMonth.get(ym)?.price_eur))
+            : null;
+          const monthMkt =
+            (meta ?? 0) + (google ?? 0) + (fees ?? 0) + (bigdharma ?? 0);
+          return {
+            month: ym,
+            revenue: monthRevenue,
+            meta,
+            google,
+            bigdharma,
+            fees,
+            mer: spendOn && monthMkt > 0 ? round2(monthRevenue / monthMkt) : null,
+          };
+        })
+      : null;
+
   return NextResponse.json(
     {
       range: period.range,
@@ -636,6 +712,7 @@ export async function GET(request: Request) {
       journal_through: journalThrough,
       gaps,
       channels,
+      monthly,
       customers,
       customers_error: customersRes.error,
     },

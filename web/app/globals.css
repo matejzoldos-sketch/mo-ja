@@ -849,6 +849,10 @@ a:hover {
   color: var(--text-muted);
 }
 
+.marketing-overview__chart {
+  height: 380px;
+}
+
 
 .marketing-mer__toolbar {
   padding-left: 0;
