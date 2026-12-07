@@ -1,15 +1,15 @@
 # mo-ja — Shopify → Supabase → dashboard
 
-Analytický stack pre e-shop **MO–JA**: sync objednávok a skladu zo Shopify, cashflow z Tatra banky a Next.js dashboard (Predaj, Zdravie, Sklad, Cash flow, Marketing / MER, Meta Performance, P&L) na Vercel.
+Analytický stack pre e-shop **MO–JA**: sync objednávok a skladu zo Shopify, cashflow z Tatra banky a Next.js dashboard (Predaj, Zdravie, Sklad, Cash flow, Marketing, P&L) na Vercel.
 
 Repo: [github.com/matejzoldos-sketch/mo-ja](https://github.com/matejzoldos-sketch/mo-ja)
 
 ## Požiadavky
 
 - Python **3.12** (CI aj lokálne odporúčané)
-- Shopify **Admin API** so scopes: `read_inventory`, `read_locations`, **`read_products`** (bez neho Sklad nevie spájať predaj so skladom) a **`read_all_orders`** (pre YTD; bez neho ~posledných 60 dní). Alternatíva `read_orders` = kratšia história. Pre sessiony (Meta Performance): **`read_reports`** (ShopifyQL `sessions`).
+- Shopify **Admin API** so scopes: `read_inventory`, `read_locations`, **`read_products`** (bez neho Sklad nevie spájať predaj so skladom) a **`read_all_orders`** (pre YTD; bez neho ~posledných 60 dní). Alternatíva `read_orders` = kratšia história. Pre sessiony (konverzný pomer shopu na Marketingu): **`read_reports`** (ShopifyQL `sessions`).
 - KPI „vracajúci sa“ nepotrebuje `read_customers` — sync berie `email` z objednávky (`customer_email`). Voliteľne `read_customers` + GraphQL `customer { id }` → `customer_id`.
-- Supabase projekt `kqsmsegcqdhuhiofxyuu` — pred sync/webom `supabase db push` (migrácie `001`–`095` plus timestampované scaling / marketing MER / P&L vrátane `pnl_cogs_rate_42_goods` / `moja_revoke_anon` / MER agency `honzabartos` Tatra fallback / `pnl_accounting_journal_cogs_only` / `pnl_accounting_full_journal_accounts` / Predaj net sales after discounts / MER Google Ads v Ads stĺpci / CEO Meta–Google split / agentúra alikvot / Google Ads Tatra fallback / VK Google agentúra Tatra fallback).
+- Supabase projekt `kqsmsegcqdhuhiofxyuu` — pred sync/webom `supabase db push` (migrácie `001`–`095` plus timestampované scaling / marketing MER / P&L vrátane `pnl_cogs_rate_42_goods` / `moja_revoke_anon` / MER agency `honzabartos` Tatra fallback / `pnl_accounting_journal_cogs_only` / `pnl_accounting_full_journal_accounts` / Predaj net sales after discounts / MER Google Ads v Ads stĺpci / CEO Meta–Google split / agentúra alikvot / Google Ads Tatra fallback / VK Google agentúra Tatra fallback / BigDharma spend snapshots).
 
 ### Shopify auth (od 1. 1. 2026)
 
@@ -60,12 +60,12 @@ npm install && npm run dev
 | `/zdravie` | Finančné zdravie — hybrid P&L + cash runway (executive); export MD/PDF |
 | `/sklad` | Inventár: Shopify + potvrdený fyzický stav (EuShipments, Lazaretská), Pending Orin, odporúčaný runway; história z XLS Sklad_sumár |
 | `/cashflow` | Tatra banka + runway forecast |
-| `/marketing` | MER — CEO scorecards (Meta/Google media, agentúra, PER / Media MER), filterovateľné riadky denníka |
-| `/scaling` | Meta Performance — executive rozhodnutie Meta spend (`get_executive_scaling_dashboard`); sekcia **Audit pravdivosti Meta Ads** — mesačný graf dvoch stĺpcov (zelená Shopify Meta UTM netto vs oranžová Meta report purchase value), YTD badge **Meta nad Shopify UTM** |
+| `/marketing` | Jeden marketing: tržby, spend kanálov, MER / PNO, ročný graf, BigDharma paste (`GET /api/marketing/overview`) |
+| `/scaling` | Redirect → `/marketing` (v menu skryté) |
 | `/pnl` | P&L — štyri pohľady (predvolený **Účtovníctvo**); export MD všetkých pohľadov |
 | `/login` | Heslo (`DASHBOARD_PASSWORD`) |
 
-`/insighty` je WIP: `page.tsx` robí `redirect("/")`, položka je v `HeaderNav` skrytá. Engine (`web/lib/insights/`, `GET /api/insights`) je v kóde — návrh a stav v `docs/insights-dashboard-design.md`. UTM tab na `/marketing` (`MarketingUtmClient.tsx`) je v kóde, zatiaľ skrytý.
+`/insighty` je WIP: `page.tsx` robí `redirect("/")`, položka je v `HeaderNav` skrytá. Engine (`web/lib/insights/`, `GET /api/insights`) je v kóde — návrh a stav v `docs/insights-dashboard-design.md`. `/scaling` tiež `redirect("/marketing")` a v menu je skryté. UTM tab (`MarketingUtmClient.tsx`) je v kóde, v živom `/marketing` nie je.
 
 - Mock bez DB: pridaj `?mock=1` k volaniu API (`/api/dashboard`, `/api/dashboard/analytics`, `/api/dashboard/sku-ytd`, `/api/marketing`, `/api/insights`).
 - Prihlásenie: cookie `dashboard_session` (30 dní) alebo `Authorization: Bearer` s rovnakým secretom (`DASHBOARD_PASSWORD` / `DASHBOARD_TOKEN`). `/api/auth/login` rate-limituje zlyhania (8 / 15 min / IP → 429).
@@ -127,7 +127,7 @@ python etl/sync_tatra.py --days 45
 
 OAuth refresh token: `docs/tatra-oauth-callback/` + `scripts/tatra_oauth_pkce.py` → Secret `TATRA_REFRESH_TOKEN`.
 
-## Marketing (MER)
+## Marketing
 
 ```bash
 python etl/import_meta_ads_csv.py   # default: docs/MOJA-Kampane-1.-1.-2026-8.-8.-2026.csv
@@ -136,12 +136,12 @@ python etl/import_accounting_journal_csv.py   # default: docs/Moja - Denník.csv
 
 CSV môže byť export **kampaní** alebo **zostáv reklám** (`Názov kampane` / `Názov zostavy reklám`). Pred upsertom sa pre každý `report_date` v súbore vymažú existujúce riadky v `meta_ads_campaign_daily` (aby sa nemiešala granularita); `--no-replace-dates` mazanie vypne.
 
-Migrácie od `072` (Meta Ads) a `076` (účtovný denník). Dashboard `/marketing` volá `GET /api/marketing/mer` (scorecards, graf, filterovateľné riadky denníka cez `get_marketing_mer_expense_lines`). Skrytý UTM tab by volal `GET /api/marketing`.
+Živý `/marketing` (`MarketingOverview.tsx`) volá `GET /api/marketing/overview`. Filter mesiaca alebo celého roka (predvolene posledný uzavretý mesiac). Štyri karty: tržby (bez DPH, cieľ 19 300 €/mes. z `web/lib/marketingMerTargets.ts`), marketing spend, MER (≥ 5,5×), blended PNO (max 18 % tržieb). V roku graf mesačných tržieb, spendu a MER. Tabuľka kanálov: spend vedľa Shopify last-touch (ROAS/CPA = naše tržby a objednávky ÷ spend); riadok **Podľa Meta Ads** (nákupy a hodnota z Meta reportu) sa do súčtu marketingu nepočíta.
 
-- **Ads / media:** Meta spend z CSV (`meta_ads_campaign_daily`; kampaň alebo ad set, default replace dní); Google Ads z denníka (`google_ads`), ak v mesiaci chýba — z Tatra MOJA účtu (debet: `tradingPartyIdentification` google+ads, text „google reklamy“, nie Workspace). Meta FP v denníku ostáva `ads_skip` (bez double-count).
-- **Agentúra:** Google agentúra (VK) z denníka, ak v mesiaci chýba — z Tatra MOJA účtu. Meta agency: riadky denníka (`meta_agency_journal`) → ak chýbajú, debet Tatra `honzabartos` → od 2026-09-01 dočasný fix 1014,71 €/mes (kým nepríde faktúra). Prebiehajúci mesiac sa alikvotuje podľa uplynutých dní.
-- **Scorecards:** predvolene ukončený mesiac (voliteľne MTD); MER = Revenue / Total MKT, PER / Media MER = Revenue / Media; break-even tržby 19 300 € (`web/lib/marketingMerTargets.ts`). Pri režime **Ukončený** mesačný graf neukazuje prebiehajúci kalendárny mesiac (tabuľka mesiacov ho stále obsahuje). API: `GET /api/marketing/mer?scorecardMode=completed|mtd`.
-- UTM atribúcia (`MarketingUtmClient.tsx`) nie je v živom `/marketing`.
+- **Ads / media:** Meta spend z CSV (`meta_ads_campaign_daily`; kampaň alebo ad set, default replace dní) od 2026-01-01; Google Ads z denníka (`google_ads`), ak v mesiaci chýba — z Tatra MOJA účtu (debet: `tradingPartyIdentification` google+ads, text „google reklamy“, nie Workspace). Meta FP v denníku ostáva `ads_skip` (bez double-count). Spend v prehľade ide cez RPC `get_shopify_marketing_mer_dashboard`.
+- **Agentúra / poplatky:** Google agentúra (VK) z denníka, ak v mesiaci chýba — z Tatra MOJA účtu. Meta agency: riadky denníka (`meta_agency_journal`) → ak chýbajú, debet Tatra `honzabartos` → od 2026-09-01 dočasný fix 1014,71 €/mes (kým nepríde faktúra). Prebiehajúci mesiac sa alikvotuje podľa uplynutých dní. V tabuľke kanálov ako riadok Poplatky.
+- **BigDharma:** ručný paste Data summary (`POST /api/marketing/bigdharma` → `bigdharma_spend_snapshots`; kumulatívny stav mesiaca, zobrazenie berie najnovší paste). Spend od 2026-11; v ročnom pohľade súčet vložených mesiacov. Chýbajúci paste sa do súčtu marketingu nepočíta.
+- UTM atribúcia (`MarketingUtmClient.tsx`) nie je v živom `/marketing`. `/scaling` redirectuje sem.
 
 ## P&L
 
@@ -170,7 +170,7 @@ Import ide do `physical_inventory_monthly` (história Swiss Point). Dashboard `/
 
 - Shopify: `shopify_orders`, `shopify_order_line_items`, `shopify_locations`, `shopify_inventory_levels`, `shopify_inventory_snapshots`, `shopify_sync_state`, `shopify_sessions_daily`
 - Tatra: `tatra_transactions`, `tatra_account_balances`, view `tatra_cashflow_dashboard`
-- Marketing: `meta_ads_campaign_daily`, `accounting_journal_lines`, `marketing_expense_map`
+- Marketing: `meta_ads_campaign_daily`, `accounting_journal_lines`, `marketing_expense_map`, `bigdharma_spend_snapshots`
 - P&L: `pnl_xls_results_monthly`, `pnl_xls_expenses_monthly`
 - Sklad (XLS): `physical_inventory_monthly` — potvrdený stav a Pending Orin sú v `web/lib/skladConfirmed.ts`
 
