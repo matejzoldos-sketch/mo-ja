@@ -844,6 +844,13 @@ export async function GET(request: Request) {
         })
       : null;
 
+  let ytd: {
+    revenue: number;
+    orders: number;
+    total_mkt: number;
+    mer: number | null;
+    blended_pno_pct: number | null;
+  } | null = null;
   if (monthly && openYm && openBounds && !openOrdersRes.error) {
     const pace = monthPace(today);
     const openPaid = sumPaidOrders(openOrdersRes.data);
@@ -855,36 +862,69 @@ export async function GET(request: Request) {
           : "net";
     const merRow = merByMonth.get(openYm);
     const spendOn = openYm >= SPEND_FROM.slice(0, 7);
-    const revenue = round2(
-      (openBasis === "gross" ? openPaid.gross : openPaid.net) * pace
-    );
-    const meta = spendOn ? round2(num(merRow?.meta_spend) * pace) : null;
-    const google = spendOn ? round2(num(merRow?.google_spend) * pace) : null;
     const hasFeeSplit =
       merRow?.meta_agency_fee != null ||
       merRow?.google_agency_fee != null ||
       merRow?.other_fees != null;
-    const fees = spendOn
+    const actualRevenue = round2(
+      openBasis === "gross" ? openPaid.gross : openPaid.net
+    );
+    const actualMeta = spendOn ? round2(num(merRow?.meta_spend)) : 0;
+    const actualGoogle = spendOn ? round2(num(merRow?.google_spend)) : 0;
+    const actualFees = spendOn
+      ? round2(
+          hasFeeSplit
+            ? num(merRow?.meta_agency_fee) +
+              num(merRow?.google_agency_fee) +
+              num(merRow?.other_fees)
+            : num(merRow?.fees_spend)
+        )
+      : 0;
+    const actualBigdharma =
+      spendOn && openMonthSnap ? round2(num(openMonthSnap.price_eur)) : 0;
+    const actualMkt = round2(
+      actualMeta + actualGoogle + actualFees + actualBigdharma
+    );
+    if (actualRevenue > 0 || actualMkt > 0) {
+      const ytdRevenue = round2(revenue + actualRevenue);
+      const ytdMkt = round2(totalMkt + actualMkt);
+      ytd = {
+        revenue: ytdRevenue,
+        orders: shopOrders + openPaid.orders,
+        total_mkt: ytdMkt,
+        mer: ytdMkt > 0 ? round2(ytdRevenue / ytdMkt) : null,
+        blended_pno_pct:
+          ytdRevenue > 0 ? round1((100 * ytdMkt) / ytdRevenue) : null,
+      };
+    }
+    const forecastRevenue = round2(actualRevenue * pace);
+    const forecastMeta = spendOn ? round2(actualMeta * pace) : null;
+    const forecastGoogle = spendOn ? round2(actualGoogle * pace) : null;
+    const forecastFees = spendOn
       ? round2(
           hasFeeSplit
             ? (num(merRow?.meta_agency_fee) + num(merRow?.google_agency_fee)) * pace +
               num(merRow?.other_fees)
-            : num(merRow?.fees_spend) * pace
+            : actualFees * pace
         )
       : null;
-    const bigdharma =
-      spendOn && openMonthSnap ? round2(num(openMonthSnap.price_eur) * pace) : null;
-    const monthMkt = (meta ?? 0) + (google ?? 0) + (fees ?? 0) + (bigdharma ?? 0);
-    if (revenue > 0 || monthMkt > 0) {
+    const forecastBigdharma =
+      spendOn && openMonthSnap ? round2(actualBigdharma * pace) : null;
+    const forecastMkt =
+      (forecastMeta ?? 0) +
+      (forecastGoogle ?? 0) +
+      (forecastFees ?? 0) +
+      (forecastBigdharma ?? 0);
+    if (forecastRevenue > 0 || forecastMkt > 0) {
       monthly.push({
         month: openYm,
         forecast: true,
-        revenue,
-        meta,
-        google,
-        bigdharma,
-        fees,
-        mer: monthMkt > 0 ? round2(revenue / monthMkt) : null,
+        revenue: forecastRevenue,
+        meta: forecastMeta,
+        google: forecastGoogle,
+        bigdharma: forecastBigdharma,
+        fees: forecastFees,
+        mer: forecastMkt > 0 ? round2(forecastRevenue / forecastMkt) : null,
       });
     }
   }
@@ -914,6 +954,7 @@ export async function GET(request: Request) {
       gaps,
       channels,
       monthly,
+      ytd,
       customers,
       customers_error: customersRes.error,
     },

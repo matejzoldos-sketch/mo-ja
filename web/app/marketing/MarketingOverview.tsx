@@ -49,6 +49,13 @@ type Payload = {
   gaps: string[];
   channels: ChannelRow[];
   monthly: MarketingYearMonth[] | null;
+  ytd?: {
+    revenue: number;
+    orders: number;
+    total_mkt: number;
+    mer: number | null;
+    blended_pno_pct: number | null;
+  } | null;
 };
 
 function formatMoney(n: number | null | undefined): string {
@@ -102,6 +109,28 @@ function monthsInView(data: Payload): number {
   const end =
     year < closedY ? 12 : year === closedY ? closedM : start - 1;
   return Math.max(0, end - start + 1);
+}
+
+function yearLead(data: Payload, months: number): string {
+  const parts: string[] = [];
+  parts.push(
+    months > 0
+      ? "Len uzavreté mesiace."
+      : "V tomto roku ešte nie je uzavretý mesiac."
+  );
+  if (data.ytd) parts.push("Menší riadok je celý rok doteraz, bez odhadu.");
+  if (data.monthly?.some((row) => row.forecast)) {
+    parts.push("V grafe je odhad, ako skončí tento mesiac.");
+  }
+  return `${parts.join(" ")} `;
+}
+
+function YearSoFar({ children }: { children: string }) {
+  return (
+    <span className="kpi-card__compare">
+      <span className="kpi-card__prev">{children}</span>
+    </span>
+  );
 }
 
 function goalClass(ok: boolean | null): string {
@@ -195,13 +224,7 @@ export default function MarketingOverview() {
           <p className="marketing-overview__lead">
             {data.range === "year"
               ? data.isPartial
-                ? months > 0
-                  ? data.monthly?.some((row) => row.forecast)
-                    ? "Len uzavreté mesiace. V grafe je aj odhad, ako skončí tento mesiac. "
-                    : "Len uzavreté mesiace. "
-                  : data.monthly?.some((row) => row.forecast)
-                    ? "V tomto roku ešte nie je uzavretý mesiac. V grafe je odhad, ako skončí tento mesiac. "
-                    : "V tomto roku ešte nie je uzavretý mesiac. "
+                ? yearLead(data, months)
                 : "Uzavretý rok. "
               : data.isPartial
                 ? "Priebeh mesiaca. "
@@ -233,6 +256,11 @@ export default function MarketingOverview() {
                   {data.range === "year" ? ` · ${months} mes.` : ""}
                 </span>
               ) : null}
+              {data.ytd ? (
+                <YearSoFar>
+                  {`celý rok doteraz ${formatMoney(data.ytd.revenue)} · ${formatInt(data.ytd.orders)} obj.`}
+                </YearSoFar>
+              ) : null}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">Marketing</span>
@@ -253,6 +281,9 @@ export default function MarketingOverview() {
               ) : (
                 <span className="kpi-card__goal">max {MER_PNO_MAX_PCT} % tržieb</span>
               )}
+              {data.ytd ? (
+                <YearSoFar>{`celý rok doteraz ${formatMoney(data.ytd.total_mkt)}`}</YearSoFar>
+              ) : null}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">MER</span>
@@ -261,6 +292,9 @@ export default function MarketingOverview() {
               <span className={goalClass(data.mer == null ? null : data.mer >= MER_GOAL_MIN)}>
                 cieľ ≥ {formatRatio(MER_GOAL_MIN)}
               </span>
+              {data.ytd ? (
+                <YearSoFar>{`celý rok doteraz ${formatRatio(data.ytd.mer)}`}</YearSoFar>
+              ) : null}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">Blended PNO</span>
@@ -277,6 +311,9 @@ export default function MarketingOverview() {
               >
                 max {formatPct(MER_PNO_MAX_PCT)}
               </span>
+              {data.ytd ? (
+                <YearSoFar>{`celý rok doteraz ${formatPct(data.ytd.blended_pno_pct)}`}</YearSoFar>
+              ) : null}
             </div>
           </div>
 
