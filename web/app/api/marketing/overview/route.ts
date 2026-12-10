@@ -929,6 +929,40 @@ export async function GET(request: Request) {
     }
   }
 
+  let monthForecast: {
+    revenue: number;
+    orders: number;
+    total_mkt: number;
+    mer: number | null;
+    blended_pno_pct: number | null;
+  } | null = null;
+  if (period.range === "month" && period.isPartial) {
+    const pace = monthPace(today);
+    if (pace > 1) {
+      const forecastRevenue = round2(revenue * pace);
+      const agency = num(kpis.meta_agency_fee) + num(kpis.google_agency_fee);
+      const forecastMkt = spendAvailable
+        ? round2(
+            (metaSpend ?? 0) * pace +
+              (googleSpend ?? 0) * pace +
+              agency * pace +
+              num(kpis.other_fees) +
+              (bigdharmaSpend ?? 0) * pace
+          )
+        : 0;
+      if (forecastRevenue > 0 || forecastMkt > 0) {
+        monthForecast = {
+          revenue: forecastRevenue,
+          orders: Math.round(shopOrders * pace),
+          total_mkt: forecastMkt,
+          mer: forecastMkt > 0 ? round2(forecastRevenue / forecastMkt) : null,
+          blended_pno_pct:
+            forecastRevenue > 0 ? round1((100 * forecastMkt) / forecastRevenue) : null,
+        };
+      }
+    }
+  }
+
   return NextResponse.json(
     {
       range: period.range,
@@ -955,6 +989,7 @@ export async function GET(request: Request) {
       channels,
       monthly,
       ytd,
+      forecast: monthForecast,
       customers,
       customers_error: customersRes.error,
     },

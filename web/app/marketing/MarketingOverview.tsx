@@ -56,6 +56,13 @@ type Payload = {
     mer: number | null;
     blended_pno_pct: number | null;
   } | null;
+  forecast?: {
+    revenue: number;
+    orders: number;
+    total_mkt: number;
+    mer: number | null;
+    blended_pno_pct: number | null;
+  } | null;
 };
 
 function formatMoney(n: number | null | undefined): string {
@@ -206,9 +213,14 @@ export default function MarketingOverview() {
   const revenueTarget =
     data?.revenue_basis === "net" ? MER_REVENUE_GOAL * months : null;
   const spendKnown = data != null && (data.mer != null || data.blended_pno_pct != null);
+  const outlook = data?.forecast ?? null;
   const mktLimit = data
-    ? getMerTargetsForMonth(data.month ?? data.year ?? "", data.revenue).total_mkt_spend
+    ? getMerTargetsForMonth(
+        data.month ?? data.year ?? "",
+        outlook?.revenue ?? data.revenue
+      ).total_mkt_spend
     : null;
+  const spendForLimit = outlook?.total_mkt ?? data?.total_mkt ?? 0;
 
   return (
     <div className="marketing-overview">
@@ -227,7 +239,9 @@ export default function MarketingOverview() {
                 ? yearLead(data, months)
                 : "Uzavretý rok. "
               : data.isPartial
-                ? "Priebeh mesiaca. "
+                ? data.forecast
+                  ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca. "
+                  : "Priebeh mesiaca. "
                 : "Uzavretý mesiac. "}
             Shopify sync {formatWhen(data.shopify_synced_at)}.
             {data.sessions != null
@@ -251,7 +265,11 @@ export default function MarketingOverview() {
               <strong className="kpi-card__value">{formatMoney(data.revenue)}</strong>
               <span className="kpi-card__suffix">{formatInt(data.orders)} objednávok</span>
               {revenueTarget != null && months > 0 ? (
-                <span className={goalClass(data.revenue >= revenueTarget)}>
+                <span
+                  className={goalClass(
+                    (outlook?.revenue ?? data.revenue) >= revenueTarget
+                  )}
+                >
                   cieľ {formatMoney(revenueTarget)}
                   {data.range === "year" ? ` · ${months} mes.` : ""}
                 </span>
@@ -259,6 +277,11 @@ export default function MarketingOverview() {
               {data.ytd ? (
                 <YearSoFar>
                   {`celý rok doteraz ${formatMoney(data.ytd.revenue)} · ${formatInt(data.ytd.orders)} obj.`}
+                </YearSoFar>
+              ) : null}
+              {data.forecast ? (
+                <YearSoFar>
+                  {`odhad do konca mesiaca ${formatMoney(data.forecast.revenue)} · ${formatInt(data.forecast.orders)} obj.`}
                 </YearSoFar>
               ) : null}
             </div>
@@ -273,7 +296,7 @@ export default function MarketingOverview() {
               {data.revenue_basis === "net" && mktLimit != null ? (
                 <span
                   className={goalClass(
-                    spendKnown ? data.total_mkt <= mktLimit : null
+                    spendKnown ? spendForLimit <= mktLimit : null
                   )}
                 >
                   max {formatMoney(mktLimit)} · {MER_PNO_MAX_PCT} % tržieb
@@ -284,16 +307,28 @@ export default function MarketingOverview() {
               {data.ytd ? (
                 <YearSoFar>{`celý rok doteraz ${formatMoney(data.ytd.total_mkt)}`}</YearSoFar>
               ) : null}
+              {data.forecast ? (
+                <YearSoFar>{`odhad do konca mesiaca ${formatMoney(data.forecast.total_mkt)}`}</YearSoFar>
+              ) : null}
             </div>
             <div className="kpi-card">
               <span className="kpi-card__label">MER</span>
               <strong className="kpi-card__value">{formatRatio(data.mer)}</strong>
               <span className="kpi-card__suffix">tržby / marketing</span>
-              <span className={goalClass(data.mer == null ? null : data.mer >= MER_GOAL_MIN)}>
+              <span
+                className={goalClass(
+                  (outlook?.mer ?? data.mer) == null
+                    ? null
+                    : (outlook?.mer ?? data.mer)! >= MER_GOAL_MIN
+                )}
+              >
                 cieľ ≥ {formatRatio(MER_GOAL_MIN)}
               </span>
               {data.ytd ? (
                 <YearSoFar>{`celý rok doteraz ${formatRatio(data.ytd.mer)}`}</YearSoFar>
+              ) : null}
+              {data.forecast ? (
+                <YearSoFar>{`odhad do konca mesiaca ${formatRatio(data.forecast.mer)}`}</YearSoFar>
               ) : null}
             </div>
             <div className="kpi-card">
@@ -304,15 +339,19 @@ export default function MarketingOverview() {
               <span className="kpi-card__suffix">marketing / tržby</span>
               <span
                 className={goalClass(
-                  data.blended_pno_pct == null
+                  (outlook?.blended_pno_pct ?? data.blended_pno_pct) == null
                     ? null
-                    : data.blended_pno_pct <= MER_PNO_MAX_PCT
+                    : (outlook?.blended_pno_pct ?? data.blended_pno_pct)! <=
+                      MER_PNO_MAX_PCT
                 )}
               >
                 max {formatPct(MER_PNO_MAX_PCT)}
               </span>
               {data.ytd ? (
                 <YearSoFar>{`celý rok doteraz ${formatPct(data.ytd.blended_pno_pct)}`}</YearSoFar>
+              ) : null}
+              {data.forecast ? (
+                <YearSoFar>{`odhad do konca mesiaca ${formatPct(data.forecast.blended_pno_pct)}`}</YearSoFar>
               ) : null}
             </div>
           </div>
