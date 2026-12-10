@@ -10,7 +10,10 @@ import {
   periodFilterApiQuery,
   type PeriodFilter,
 } from "@/lib/dashboardPeriodFilter";
-import { lastCompletedCalendarYm } from "@/lib/marketingMerScorecard";
+import {
+  lastCompletedCalendarYm,
+  resolveScorecardMonth,
+} from "@/lib/marketingMerScorecard";
 import {
   MER_GOAL_MIN,
   MER_PNO_MAX_PCT,
@@ -153,7 +156,7 @@ function formatPct(n: number | null | undefined): string {
 export default function MarketingOverview() {
   const [period, setPeriod] = useState<PeriodFilter>({
     range: "month",
-    month: lastCompletedCalendarYm(),
+    month: resolveScorecardMonth("mtd"),
   });
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState<string | null>(null);

@@ -240,10 +240,7 @@ function resolveOverviewPeriod(
 
   if (!range && !month && !year) {
     range = "month";
-    month =
-      url.searchParams.get("mode") === "mtd"
-        ? currentYm
-        : lastCompletedCalendarYm();
+    month = currentYm;
   }
 
   if (range === "year" || (year && range !== "month")) {
