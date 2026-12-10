@@ -196,8 +196,12 @@ export default function MarketingOverview() {
             {data.range === "year"
               ? data.isPartial
                 ? months > 0
-                  ? "Len uzavreté mesiace. "
-                  : "V tomto roku ešte nie je uzavretý mesiac. "
+                  ? data.monthly?.some((row) => row.forecast)
+                    ? "Len uzavreté mesiace. V grafe je aj odhad, ako skončí tento mesiac. "
+                    : "Len uzavreté mesiace. "
+                  : data.monthly?.some((row) => row.forecast)
+                    ? "V tomto roku ešte nie je uzavretý mesiac. V grafe je odhad, ako skončí tento mesiac. "
+                    : "V tomto roku ešte nie je uzavretý mesiac. "
                 : "Uzavretý rok. "
               : data.isPartial
                 ? "Priebeh mesiaca. "

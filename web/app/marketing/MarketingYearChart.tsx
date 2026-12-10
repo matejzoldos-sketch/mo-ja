@@ -27,6 +27,7 @@ ChartJS.register(
 
 export type MarketingYearMonth = {
   month: string;
+  forecast?: boolean;
   revenue: number;
   meta: number | null;
   google: number | null;
@@ -51,12 +52,26 @@ function formatRatio(n: number): string {
   }).format(n)}×`;
 }
 
-function monthLabel(ym: string): string {
+function monthLabel(ym: string, forecast = false): string {
   const [y, m] = ym.split("-").map(Number);
   if (!y || !m) return ym;
-  return new Intl.DateTimeFormat("sk-SK", { month: "short" }).format(
+  const short = new Intl.DateTimeFormat("sk-SK", { month: "short" }).format(
     new Date(Date.UTC(y, m - 1, 1))
   );
+  return forecast ? `${short} odhad` : short;
+}
+
+function monthName(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  const label = new Intl.DateTimeFormat("sk-SK", { month: "long" }).format(
+    new Date(Date.UTC(y, m - 1, 1))
+  );
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function barColors(solid: string, faded: string, months: MarketingYearMonth[]): string[] {
+  return months.map((row) => (row.forecast ? faded : solid));
 }
 
 function hasAmount(values: (number | null)[]): boolean {
@@ -69,7 +84,7 @@ export default function MarketingYearChart({
   months: MarketingYearMonth[];
 }) {
   const chart = useMemo(() => {
-    const labels = months.map((row) => monthLabel(row.month));
+    const labels = months.map((row) => monthLabel(row.month, row.forecast));
     const revenue = months.map((row) => row.revenue);
     const meta = months.map((row) => row.meta);
     const google = months.map((row) => row.google);
@@ -82,7 +97,13 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Tržby",
         data: revenue,
-        backgroundColor: "rgba(74, 93, 66, 0.9)",
+        backgroundColor: barColors(
+          "rgba(74, 93, 66, 0.9)",
+          "rgba(74, 93, 66, 0.35)",
+          months
+        ),
+        borderColor: "rgba(74, 93, 66, 0.9)",
+        borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
         stack: "revenue",
         yAxisID: "y",
         order: 2,
@@ -93,7 +114,13 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Meta",
         data: meta,
-        backgroundColor: "rgba(91, 141, 239, 0.92)",
+        backgroundColor: barColors(
+          "rgba(91, 141, 239, 0.92)",
+          "rgba(91, 141, 239, 0.35)",
+          months
+        ),
+        borderColor: "rgba(91, 141, 239, 0.92)",
+        borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
         stack: "spend",
         yAxisID: "y",
         order: 2,
@@ -104,7 +131,13 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Google",
         data: google,
-        backgroundColor: "rgba(232, 185, 49, 0.95)",
+        backgroundColor: barColors(
+          "rgba(232, 185, 49, 0.95)",
+          "rgba(232, 185, 49, 0.4)",
+          months
+        ),
+        borderColor: "rgba(232, 185, 49, 0.95)",
+        borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
         stack: "spend",
         yAxisID: "y",
         order: 2,
@@ -115,7 +148,13 @@ export default function MarketingYearChart({
         type: "bar",
         label: "BigDharma",
         data: bigdharma,
-        backgroundColor: "rgba(196, 123, 74, 0.92)",
+        backgroundColor: barColors(
+          "rgba(196, 123, 74, 0.92)",
+          "rgba(196, 123, 74, 0.35)",
+          months
+        ),
+        borderColor: "rgba(196, 123, 74, 0.92)",
+        borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
         stack: "spend",
         yAxisID: "y",
         order: 2,
@@ -126,7 +165,13 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Poplatky",
         data: fees,
-        backgroundColor: "rgba(148, 138, 128, 0.9)",
+        backgroundColor: barColors(
+          "rgba(148, 138, 128, 0.9)",
+          "rgba(148, 138, 128, 0.35)",
+          months
+        ),
+        borderColor: "rgba(148, 138, 128, 0.9)",
+        borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
         stack: "spend",
         yAxisID: "y",
         order: 2,
@@ -184,10 +229,15 @@ export default function MarketingYearChart({
             label: (item: TooltipItem<"bar">) => {
               const value = item.parsed.y;
               const label = item.dataset.label ?? "";
+              const forecast = months[item.dataIndex]?.forecast;
               if (value == null) return `${label}: —`;
               if (label.startsWith("cieľ")) return label;
-              if (item.dataset.yAxisID === "y1") return `MER: ${formatRatio(value)}`;
-              return `${label}: ${formatMoney(value)}`;
+              if (item.dataset.yAxisID === "y1") {
+                return forecast ? `MER odhad: ${formatRatio(value)}` : `MER: ${formatRatio(value)}`;
+              }
+              return forecast
+                ? `${label} odhad: ${formatMoney(value)}`
+                : `${label}: ${formatMoney(value)}`;
             },
           },
         },
@@ -221,6 +271,14 @@ export default function MarketingYearChart({
     return { data, options };
   }, [months]);
 
+  const forecast = months.find((row) => row.forecast);
+  const forecastMkt = forecast
+    ? (forecast.meta ?? 0) +
+      (forecast.google ?? 0) +
+      (forecast.bigdharma ?? 0) +
+      (forecast.fees ?? 0)
+    : 0;
+
   return (
     <section className="chart-card">
       <h2>Mesiace</h2>
@@ -228,6 +286,9 @@ export default function MarketingYearChart({
         Zelený stĺpec sú tržby. Vedľa neho je spend: Meta, Google, BigDharma a
         poplatky. Čierna čiara je MER, zelená prerušovaná je cieľ{" "}
         {formatRatio(MER_GOAL_MIN)}.
+        {forecast
+          ? ` ${monthName(forecast.month)} je bledší odhad do konca mesiaca: tržby ${formatMoney(forecast.revenue)}, marketing ${formatMoney(forecastMkt)}${forecast.mer != null ? `, MER ${formatRatio(forecast.mer)}` : ""}. Tržby a reklama idú podľa denného tempa, poplatky sú dopočítané na celý mesiac.`
+          : ""}
       </p>
       <div className="marketing-overview__chart">
         <Chart type="bar" data={chart.data} options={chart.options} />

@@ -180,6 +180,36 @@ function sumClosedMonthSpend(
   return { meta: round2(meta), google: round2(google), fees: round2(fees) };
 }
 
+/** Koľkokrát natiahnuť doterajší priebeh na celý kalendárny mesiac. */
+function monthPace(today: string): number {
+  const day = Number(today.slice(8, 10));
+  const [y, m] = today.slice(0, 7).split("-").map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (!day || !days || day >= days) return 1;
+  return days / day;
+}
+
+function sumPaidOrders(rows: OrderRow[]): {
+  net: number;
+  gross: number;
+  orders: number;
+  netMissing: number;
+} {
+  let net = 0;
+  let gross = 0;
+  let orders = 0;
+  let netMissing = 0;
+  for (const row of rows) {
+    const status = (row.financial_status || "").toUpperCase();
+    if (!PAID.has(status)) continue;
+    orders += 1;
+    gross += num(row.total_price);
+    if (row.total_price_net == null) netMissing += 1;
+    else net += num(row.total_price_net);
+  }
+  return { net, gross, orders, netMissing };
+}
+
 function listMonths(from: string, to: string): string[] {
   const out: string[] = [];
   let cur = from;
@@ -333,6 +363,13 @@ export async function GET(request: Request) {
   const coveredThrough = period.isPartial && today < period.endDate ? today : period.endDate;
   const dateFrom = period.start.slice(0, 10);
   const dateTo = period.end.slice(0, 10);
+  const openYm =
+    period.range === "year" &&
+    period.year === today.slice(0, 4) &&
+    today.slice(0, 7) !== period.closedThrough
+      ? today.slice(0, 7)
+      : null;
+  const openBounds = openYm ? monthBounds(openYm) : null;
 
   const orderPath =
     "shopify_orders?select=created_at,utm_source,utm_medium,total_price,total_price_net,financial_status" +
@@ -342,7 +379,7 @@ export async function GET(request: Request) {
     "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
     `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`;
 
-  const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes] =
+  const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes, openOrdersRes] =
     await Promise.all([
       getAll<OrderRow>(supabaseUrl, serviceKey, orderPath),
       getAll<MetaRow>(supabaseUrl, serviceKey, metaPath),
@@ -393,6 +430,15 @@ export async function GET(request: Request) {
         "shopify_sessions_daily?select=report_date,sessions" +
           `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`
       ),
+      openBounds
+        ? getAll<OrderRow>(
+            supabaseUrl,
+            serviceKey,
+            "shopify_orders?select=created_at,utm_source,utm_medium,total_price,total_price_net,financial_status" +
+              `&created_at=gte.${encodeURIComponent(openBounds.start)}` +
+              `&created_at=lt.${encodeURIComponent(openBounds.end)}`
+          )
+        : Promise.resolve({ data: [] as OrderRow[], error: null }),
     ]);
 
   if (ordersRes.error) {
@@ -502,9 +548,13 @@ export async function GET(request: Request) {
             num(kpis.other_fees)
         );
   const snapsByMonth = new Map<string, SpendSnap>();
+  let openMonthSnap: SpendSnap | null = null;
   for (const row of snapRes.data ?? []) {
     const key = (row.period_month || "").slice(0, 7);
     if (!key) continue;
+    if (openYm && key === openYm) {
+      if (!openMonthSnap || row.pasted_at > openMonthSnap.pasted_at) openMonthSnap = row;
+    }
     if (
       period.range === "year" &&
       (!period.closedThrough || key > period.closedThrough)
@@ -762,8 +812,11 @@ export async function GET(request: Request) {
       : null;
   const chartTo = period.range === "year" ? period.closedThrough : null;
   const monthly =
-    chartFrom && chartTo
-      ? listMonths(chartFrom, chartTo).map((ym) => {
+    period.range === "year" && chartFrom
+      ? (chartTo && chartFrom <= chartTo
+          ? listMonths(chartFrom, chartTo)
+          : []
+        ).map((ym) => {
           const bucket = revenueByMonth.get(ym);
           const monthRevenue = round2(
             revenueBasis === "gross" ? bucket?.gross ?? 0 : bucket?.net ?? 0
@@ -780,6 +833,7 @@ export async function GET(request: Request) {
             (meta ?? 0) + (google ?? 0) + (fees ?? 0) + (bigdharma ?? 0);
           return {
             month: ym,
+            forecast: false,
             revenue: monthRevenue,
             meta,
             google,
@@ -789,6 +843,51 @@ export async function GET(request: Request) {
           };
         })
       : null;
+
+  if (monthly && openYm && openBounds && !openOrdersRes.error) {
+    const pace = monthPace(today);
+    const openPaid = sumPaidOrders(openOrdersRes.data);
+    const openBasis: "net" | "gross" =
+      paidOrders > 0
+        ? revenueBasis
+        : openPaid.orders > 0 && openPaid.netMissing === openPaid.orders
+          ? "gross"
+          : "net";
+    const merRow = merByMonth.get(openYm);
+    const spendOn = openYm >= SPEND_FROM.slice(0, 7);
+    const revenue = round2(
+      (openBasis === "gross" ? openPaid.gross : openPaid.net) * pace
+    );
+    const meta = spendOn ? round2(num(merRow?.meta_spend) * pace) : null;
+    const google = spendOn ? round2(num(merRow?.google_spend) * pace) : null;
+    const hasFeeSplit =
+      merRow?.meta_agency_fee != null ||
+      merRow?.google_agency_fee != null ||
+      merRow?.other_fees != null;
+    const fees = spendOn
+      ? round2(
+          hasFeeSplit
+            ? (num(merRow?.meta_agency_fee) + num(merRow?.google_agency_fee)) * pace +
+              num(merRow?.other_fees)
+            : num(merRow?.fees_spend) * pace
+        )
+      : null;
+    const bigdharma =
+      spendOn && openMonthSnap ? round2(num(openMonthSnap.price_eur) * pace) : null;
+    const monthMkt = (meta ?? 0) + (google ?? 0) + (fees ?? 0) + (bigdharma ?? 0);
+    if (revenue > 0 || monthMkt > 0) {
+      monthly.push({
+        month: openYm,
+        forecast: true,
+        revenue,
+        meta,
+        google,
+        bigdharma,
+        fees,
+        mer: monthMkt > 0 ? round2(revenue / monthMkt) : null,
+      });
+    }
+  }
 
   return NextResponse.json(
     {
