@@ -43,6 +43,8 @@ type OverviewPeriod = {
   end: string;
   endDate: string;
   isPartial: boolean;
+  /** Posledný YYYY-MM zarátaný do roka. Null, kým aktuálny rok nemá uzavretý mesiac. */
+  closedThrough: string | null;
 };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -69,6 +71,9 @@ type MerMonth = {
   month?: string;
   meta_spend?: number | string | null;
   google_spend?: number | string | null;
+  meta_agency_fee?: number | string | null;
+  google_agency_fee?: number | string | null;
+  other_fees?: number | string | null;
   fees_spend?: number | string | null;
 };
 
@@ -138,6 +143,43 @@ function addMonthYm(ym: string): string {
   return `${y}-${String(m + 1).padStart(2, "0")}`;
 }
 
+/** Ročný pohľad aktuálneho roku končí posledným celým mesiacom. */
+function yearClosedThrough(year: string, today: string): string | null {
+  if (year < today.slice(0, 4)) return `${year}-12`;
+  if (year > today.slice(0, 4)) return null;
+  const closed = lastCompletedCalendarYm();
+  return closed.startsWith(`${year}-`) ? closed : null;
+}
+
+function sumClosedMonthSpend(
+  rows: MerMonth[],
+  year: string,
+  through: string
+): { meta: number; google: number; fees: number } {
+  let meta = 0;
+  let google = 0;
+  let fees = 0;
+  for (const row of rows) {
+    const ym = (row.month || "").slice(0, 7);
+    if (!ym.startsWith(year) || ym > through) continue;
+    meta += num(row.meta_spend);
+    google += num(row.google_spend);
+    if (
+      row.meta_agency_fee != null ||
+      row.google_agency_fee != null ||
+      row.other_fees != null
+    ) {
+      fees +=
+        num(row.meta_agency_fee) +
+        num(row.google_agency_fee) +
+        num(row.other_fees);
+    } else {
+      fees += num(row.fees_spend);
+    }
+  }
+  return { meta: round2(meta), google: round2(google), fees: round2(fees) };
+}
+
 function listMonths(from: string, to: string): string[] {
   const out: string[] = [];
   let cur = from;
@@ -178,15 +220,42 @@ function resolveOverviewPeriod(
     if (!year || !YEAR_RE.test(year) || year < "2025" || year > currentYear) {
       return { error: "Neplatný rok." };
     }
-    const endDate = `${year}-12-31`;
+    const closedThrough = yearClosedThrough(year, today);
+    const fullYearEnd = `${year}-12-31`;
+    if (year === currentYear && closedThrough) {
+      const bounds = monthBounds(closedThrough);
+      return {
+        range: "year",
+        month: null,
+        year,
+        start: `${year}-01-01T00:00:00+01:00`,
+        end: bounds.end,
+        endDate: bounds.endDate,
+        isPartial: today < fullYearEnd,
+        closedThrough,
+      };
+    }
+    if (year === currentYear) {
+      return {
+        range: "year",
+        month: null,
+        year,
+        start: `${year}-01-01T00:00:00+01:00`,
+        end: `${year}-01-01T00:00:00+01:00`,
+        endDate: `${Number(year) - 1}-12-31`,
+        isPartial: true,
+        closedThrough: null,
+      };
+    }
     return {
       range: "year",
       month: null,
       year,
       start: `${year}-01-01T00:00:00+01:00`,
       end: `${Number(year) + 1}-01-01T00:00:00+01:00`,
-      endDate,
-      isPartial: today < endDate,
+      endDate: fullYearEnd,
+      isPartial: today < fullYearEnd,
+      closedThrough,
     };
   }
 
@@ -202,6 +271,7 @@ function resolveOverviewPeriod(
     end: bounds.end,
     endDate: bounds.endDate,
     isPartial: today.slice(0, 7) === month,
+    closedThrough: null,
   };
 }
 
@@ -402,17 +472,45 @@ export async function GET(request: Request) {
     )
   );
   const spendAvailable = period.endDate >= SPEND_FROM;
-  const metaSpend = spendAvailable ? round2(num(kpis.meta_spend)) : null;
-  const googleSpend = spendAvailable ? round2(num(kpis.google_spend)) : null;
-  const fees = spendAvailable
-    ? round2(
-        num(kpis.meta_agency_fee) + num(kpis.google_agency_fee) + num(kpis.other_fees)
-      )
-    : null;
+  const currentYearView =
+    period.range === "year" && period.year === today.slice(0, 4);
+  const closedSpend =
+    currentYearView && period.year && period.closedThrough
+      ? sumClosedMonthSpend(
+          merRes.data.monthly ?? [],
+          period.year,
+          period.closedThrough
+        )
+      : null;
+  const metaSpend = !spendAvailable
+    ? null
+    : currentYearView
+      ? (closedSpend?.meta ?? 0)
+      : round2(num(kpis.meta_spend));
+  const googleSpend = !spendAvailable
+    ? null
+    : currentYearView
+      ? (closedSpend?.google ?? 0)
+      : round2(num(kpis.google_spend));
+  const fees = !spendAvailable
+    ? null
+    : currentYearView
+      ? (closedSpend?.fees ?? 0)
+      : round2(
+          num(kpis.meta_agency_fee) +
+            num(kpis.google_agency_fee) +
+            num(kpis.other_fees)
+        );
   const snapsByMonth = new Map<string, SpendSnap>();
   for (const row of snapRes.data ?? []) {
     const key = (row.period_month || "").slice(0, 7);
     if (!key) continue;
+    if (
+      period.range === "year" &&
+      (!period.closedThrough || key > period.closedThrough)
+    ) {
+      continue;
+    }
     const prev = snapsByMonth.get(key);
     if (!prev || row.pasted_at > prev.pasted_at) snapsByMonth.set(key, row);
   }
@@ -437,19 +535,26 @@ export async function GET(request: Request) {
   );
 
   const gaps: string[] = [];
-  if (!metaThrough) {
-    gaps.push("Meta CSV v dátach nie je.");
-  } else if (metaThrough < coveredThrough) {
-    gaps.push(
-      `Meta CSV siaha do ${skDate(metaThrough)}. Spend po tomto dátume v tabuľke chýba.`
-    );
+  const yearWithoutClosedMonths =
+    period.range === "year" && period.year === today.slice(0, 4) && !period.closedThrough;
+  if (yearWithoutClosedMonths) {
+    gaps.push("V tomto roku ešte nie je uzavretý mesiac.");
   }
-  if (!journalThrough) {
-    gaps.push("Účtovný denník v dátach nie je. Google a poplatky sa nemajú z čoho vziať.");
-  } else if (journalThrough < coveredThrough) {
-    gaps.push(
-      `Účtovný denník siaha do ${skDate(journalThrough)}. Google nad tento dátum je z banky, ak platba odišla. Poplatky sú len tie, ktoré sa dajú doplniť z faktúry alebo mesačného odhadu.`
-    );
+  if (!yearWithoutClosedMonths) {
+    if (!metaThrough) {
+      gaps.push("Meta CSV v dátach nie je.");
+    } else if (metaThrough < coveredThrough) {
+      gaps.push(
+        `Meta CSV siaha do ${skDate(metaThrough)}. Spend po tomto dátume v tabuľke chýba.`
+      );
+    }
+    if (!journalThrough) {
+      gaps.push("Účtovný denník v dátach nie je. Google a poplatky sa nemajú z čoho vziať.");
+    } else if (journalThrough < coveredThrough) {
+      gaps.push(
+        `Účtovný denník siaha do ${skDate(journalThrough)}. Google nad tento dátum je z banky, ak platba odišla. Poplatky sú len tie, ktoré sa dajú doplniť z faktúry alebo mesačného odhadu.`
+      );
+    }
   }
   if (revenueBasis === "gross") {
     gaps.push(
@@ -470,9 +575,9 @@ export async function GET(request: Request) {
   const periodTo =
     period.range === "month"
       ? period.month!
-      : period.year === today.slice(0, 4)
-        ? currentYm
-        : `${period.year}-12`;
+      : period.closedThrough && period.closedThrough >= periodFrom
+        ? period.closedThrough
+        : "";
   const bigdharmaFrom = periodFrom > BIGDHARMA_FROM ? periodFrom : BIGDHARMA_FROM;
   const bigdharmaTo = periodTo < currentYm ? periodTo : currentYm;
   if (bigdharmaFrom <= bigdharmaTo) {
@@ -489,9 +594,9 @@ export async function GET(request: Request) {
       );
     }
   }
-  if (sessions === 0) {
+  if (!yearWithoutClosedMonths && sessions === 0) {
     gaps.push("Shopify sessions za toto obdobie nie sú, konverzný pomer shopu sa nedá spočítať.");
-  } else if (sessionThrough && sessionThrough < coveredThrough) {
+  } else if (!yearWithoutClosedMonths && sessionThrough && sessionThrough < coveredThrough) {
     gaps.push(`Shopify sessions siahajú do ${skDate(sessionThrough)}.`);
   }
 
@@ -622,7 +727,9 @@ export async function GET(request: Request) {
     let returningRevenue = 0;
     let any = false;
     data.months.forEach((value, index) => {
-      if (period.year && !value.startsWith(period.year)) return;
+      const ym = value.slice(0, 7);
+      if (period.year && !ym.startsWith(period.year)) return;
+      if (!period.closedThrough || ym > period.closedThrough) return;
       any = true;
       newCustomers += num(data.newCustomers?.[index]);
       newRevenue += num(data.newRevenue?.[index]);
@@ -653,12 +760,7 @@ export async function GET(request: Request) {
         ? LAUNCH_YM
         : `${period.year}-01`
       : null;
-  const chartTo =
-    period.range === "year" && period.year
-      ? period.year < today.slice(0, 4)
-        ? `${period.year}-12`
-        : today.slice(0, 7)
-      : null;
+  const chartTo = period.range === "year" ? period.closedThrough : null;
   const monthly =
     chartFrom && chartTo
       ? listMonths(chartFrom, chartTo).map((ym) => {

@@ -10,7 +10,7 @@ import {
   periodFilterApiQuery,
   type PeriodFilter,
 } from "@/lib/dashboardPeriodFilter";
-import { lastCompletedCalendarYm, resolveScorecardMonth } from "@/lib/marketingMerScorecard";
+import { lastCompletedCalendarYm } from "@/lib/marketingMerScorecard";
 import {
   MER_GOAL_MIN,
   MER_PNO_MAX_PCT,
@@ -97,10 +97,11 @@ function monthsInView(data: Payload): number {
   const year = Number(data.year);
   if (!year) return 1;
   const [launchY, launchM] = DASHBOARD_LAUNCH_YM.split("-").map(Number);
-  const [curY, curM] = resolveScorecardMonth("mtd").split("-").map(Number);
+  const [closedY, closedM] = lastCompletedCalendarYm().split("-").map(Number);
   const start = year === launchY ? launchM : 1;
-  const end = year < curY ? 12 : year === curY ? curM : start;
-  return Math.max(1, end - start + 1);
+  const end =
+    year < closedY ? 12 : year === closedY ? closedM : start - 1;
+  return Math.max(0, end - start + 1);
 }
 
 function goalClass(ok: boolean | null): string {
@@ -194,7 +195,9 @@ export default function MarketingOverview() {
           <p className="marketing-overview__lead">
             {data.range === "year"
               ? data.isPartial
-                ? "Priebeh roka. "
+                ? months > 0
+                  ? "Len uzavreté mesiace. "
+                  : "V tomto roku ešte nie je uzavretý mesiac. "
                 : "Uzavretý rok. "
               : data.isPartial
                 ? "Priebeh mesiaca. "
@@ -220,7 +223,7 @@ export default function MarketingOverview() {
               </span>
               <strong className="kpi-card__value">{formatMoney(data.revenue)}</strong>
               <span className="kpi-card__suffix">{formatInt(data.orders)} objednávok</span>
-              {revenueTarget != null ? (
+              {revenueTarget != null && months > 0 ? (
                 <span className={goalClass(data.revenue >= revenueTarget)}>
                   cieľ {formatMoney(revenueTarget)}
                   {data.range === "year" ? ` · ${months} mes.` : ""}
