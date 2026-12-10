@@ -376,7 +376,7 @@ export async function GET(request: Request) {
     "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
     `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`;
 
-  const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes, openOrdersRes] =
+  const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes, openOrdersRes, openMetaRes] =
     await Promise.all([
       getAll<OrderRow>(supabaseUrl, serviceKey, orderPath),
       getAll<MetaRow>(supabaseUrl, serviceKey, metaPath),
@@ -436,6 +436,15 @@ export async function GET(request: Request) {
               `&created_at=lt.${encodeURIComponent(openBounds.end)}`
           )
         : Promise.resolve({ data: [] as OrderRow[], error: null }),
+      openBounds
+        ? getAll<MetaRow>(
+            supabaseUrl,
+            serviceKey,
+            "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
+              `&report_date=gte.${openBounds.start.slice(0, 10)}` +
+              `&report_date=lt.${openBounds.end.slice(0, 10)}`
+          )
+        : Promise.resolve({ data: [] as MetaRow[], error: null }),
     ]);
 
   if (ordersRes.error) {
@@ -489,10 +498,6 @@ export async function GET(request: Request) {
   }
   const revenueBasis: "net" | "gross" =
     paidOrders > 0 && netMissing === paidOrders ? "gross" : "net";
-  const channelValue = (id: MarketingChannelId) => {
-    const bucket = buckets.get(id)!;
-    return revenueBasis === "gross" ? bucket.gross : bucket.net;
-  };
 
   let metaPlatformValue = 0;
   let metaPlatformPurchases = 0;
@@ -565,6 +570,29 @@ export async function GET(request: Request) {
   const bigdharmaSpend = snaps.length
     ? round2(snaps.reduce((sum, row) => sum + num(row.price_eur), 0))
     : null;
+  const openMerRow =
+    openYm == null
+      ? null
+      : (merRes.data.monthly ?? []).find((row) => (row.month || "").slice(0, 7) === openYm) ??
+        null;
+  const openSpendOn = openYm != null && openYm >= SPEND_FROM.slice(0, 7);
+  const openHasFeeSplit =
+    openMerRow?.meta_agency_fee != null ||
+    openMerRow?.google_agency_fee != null ||
+    openMerRow?.other_fees != null;
+  const openMeta = openSpendOn ? round2(num(openMerRow?.meta_spend)) : 0;
+  const openGoogle = openSpendOn ? round2(num(openMerRow?.google_spend)) : 0;
+  const openFees = openSpendOn
+    ? round2(
+        openHasFeeSplit
+          ? num(openMerRow?.meta_agency_fee) +
+            num(openMerRow?.google_agency_fee) +
+            num(openMerRow?.other_fees)
+          : num(openMerRow?.fees_spend)
+      )
+    : 0;
+  const openBigdharma =
+    openSpendOn && openMonthSnap ? round2(num(openMonthSnap.price_eur)) : 0;
   const bigdharmaPastedAt = snaps.reduce<string | null>(
     (max, row) => (max == null || row.pasted_at > max ? row.pasted_at : max),
     null
@@ -622,14 +650,16 @@ export async function GET(request: Request) {
   const periodTo =
     period.range === "month"
       ? period.month!
-      : period.closedThrough && period.closedThrough >= periodFrom
-        ? period.closedThrough
-        : "";
+      : openYm
+        ? openYm
+        : period.closedThrough && period.closedThrough >= periodFrom
+          ? period.closedThrough
+          : "";
   const bigdharmaFrom = periodFrom > BIGDHARMA_FROM ? periodFrom : BIGDHARMA_FROM;
   const bigdharmaTo = periodTo < currentYm ? periodTo : currentYm;
   if (bigdharmaFrom <= bigdharmaTo) {
-    const missing = listMonths(bigdharmaFrom, bigdharmaTo).filter(
-      (ym) => !snapsByMonth.has(ym)
+    const missing = listMonths(bigdharmaFrom, bigdharmaTo).filter((ym) =>
+      openYm != null && ym === openYm ? openMonthSnap == null : !snapsByMonth.has(ym)
     );
     if (missing.length === listMonths(bigdharmaFrom, bigdharmaTo).length) {
       gaps.push(
@@ -670,50 +700,88 @@ export async function GET(request: Request) {
     return { ...args, roas, cpa };
   }
 
-  const metaUtm = buckets.get("meta")!;
+  const channelBuckets = new Map(
+    Array.from(buckets.entries()).map(([id, bucket]) => [id, { ...bucket }])
+  );
+  if (openYm && !openOrdersRes.error) {
+    for (const order of openOrdersRes.data) {
+      const status = (order.financial_status || "").toUpperCase();
+      if (!PAID.has(status)) continue;
+      const id = marketingChannelId(order.utm_source, order.utm_medium);
+      const bucket = channelBuckets.get(id);
+      if (!bucket) continue;
+      bucket.orders += 1;
+      bucket.gross += num(order.total_price);
+      if (order.total_price_net != null) bucket.net += num(order.total_price_net);
+    }
+  }
+  const channelAmount = (id: MarketingChannelId) => {
+    const bucket = channelBuckets.get(id)!;
+    return revenueBasis === "gross" ? bucket.gross : bucket.net;
+  };
+  const channelMeta = metaSpend == null ? null : round2(metaSpend + openMeta);
+  const channelGoogle = googleSpend == null ? null : round2(googleSpend + openGoogle);
+  const channelFees = fees == null ? null : round2(fees + openFees);
+  const channelBigdharma =
+    bigdharmaSpend == null && openBigdharma === 0
+      ? null
+      : round2((bigdharmaSpend ?? 0) + openBigdharma);
+  let channelMetaValue = metaPlatformValue;
+  let channelMetaPurchases = metaPlatformPurchases;
+  let channelMetaKnown = metaPlatformKnown;
+  if (openYm && !openMetaRes.error) {
+    for (const metaRow of openMetaRes.data) {
+      if (metaRow.purchase_value_eur != null || metaRow.purchases_count != null) {
+        channelMetaKnown = true;
+        channelMetaValue += num(metaRow.purchase_value_eur);
+        channelMetaPurchases += num(metaRow.purchases_count);
+      }
+    }
+  }
+
   const channels = [
     row({
       id: "meta",
       label: "Meta",
-      spend: metaSpend,
-      orders: metaUtm.orders,
-      net: round2(channelValue("meta")),
+      spend: channelMeta,
+      orders: channelBuckets.get("meta")!.orders,
+      net: round2(channelAmount("meta")),
       inTotal: true,
       kind: "channel",
     }),
     row({
       id: "meta_reported",
       label: "Podľa Meta Ads",
-      spend: metaSpend,
-      orders: metaPlatformKnown ? Math.round(metaPlatformPurchases) : null,
-      net: metaPlatformKnown ? round2(metaPlatformValue) : null,
+      spend: channelMeta,
+      orders: channelMetaKnown ? Math.round(channelMetaPurchases) : null,
+      net: channelMetaKnown ? round2(channelMetaValue) : null,
       inTotal: false,
       kind: "platform",
     }),
     row({
       id: "google",
       label: "Google",
-      spend: googleSpend,
-      orders: buckets.get("google")!.orders,
-      net: round2(channelValue("google")),
+      spend: channelGoogle,
+      orders: channelBuckets.get("google")!.orders,
+      net: round2(channelAmount("google")),
       inTotal: true,
       kind: "channel",
     }),
     row({
       id: "bigdharma",
       label: "BigDharma",
-      spend: bigdharmaSpend,
-      orders: buckets.get("bigdharma")!.orders,
-      net: round2(channelValue("bigdharma")),
-      inTotal: bigdharmaSpend != null,
+      spend: channelBigdharma,
+      orders: channelBuckets.get("bigdharma")!.orders,
+      net: round2(channelAmount("bigdharma")),
+      inTotal: channelBigdharma != null,
       kind: "channel",
     }),
     row({
       id: "email",
       label: "Email",
       spend: null,
-      orders: buckets.get("email")!.orders,
-      net: round2(channelValue("email")),
+      orders: channelBuckets.get("email")!.orders,
+      net: round2(channelAmount("email")),
       inTotal: false,
       kind: "channel",
     }),
@@ -721,8 +789,8 @@ export async function GET(request: Request) {
       id: "direct",
       label: "Direct",
       spend: null,
-      orders: buckets.get("direct")!.orders,
-      net: round2(channelValue("direct")),
+      orders: channelBuckets.get("direct")!.orders,
+      net: round2(channelAmount("direct")),
       inTotal: false,
       kind: "channel",
     }),
@@ -730,8 +798,8 @@ export async function GET(request: Request) {
       id: "unknown",
       label: "Bez zdroja",
       spend: null,
-      orders: buckets.get("unknown")!.orders,
-      net: round2(channelValue("unknown")),
+      orders: channelBuckets.get("unknown")!.orders,
+      net: round2(channelAmount("unknown")),
       inTotal: false,
       kind: "channel",
     }),
@@ -739,15 +807,15 @@ export async function GET(request: Request) {
       id: "other",
       label: "Ostatné",
       spend: null,
-      orders: buckets.get("other")!.orders,
-      net: round2(channelValue("other")),
+      orders: channelBuckets.get("other")!.orders,
+      net: round2(channelAmount("other")),
       inTotal: false,
       kind: "channel",
     }),
     row({
       id: "fees",
       label: "Poplatky",
-      spend: fees,
+      spend: channelFees,
       orders: null,
       net: null,
       inTotal: true,

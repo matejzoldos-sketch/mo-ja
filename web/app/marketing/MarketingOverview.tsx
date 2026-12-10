@@ -377,6 +377,9 @@ export default function MarketingOverview() {
               Spend vedľa Shopify last-touch. ROAS a CPA sú naše tržby a
               objednávky delené ich spendom. Riadok „Podľa Meta Ads“ sa do
               súčtu marketingu nepočíta.
+              {data.range === "year" && data.ytd
+                ? " Tabuľka je celý rok doteraz, vrátane prebiehajúceho mesiaca. Odhad konca mesiaca tu nie je."
+                : ""}
             </p>
             <div className="table-scroll">
               <table className="data-table data-table--compact">
