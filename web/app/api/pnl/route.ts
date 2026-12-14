@@ -16,7 +16,7 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const year = url.searchParams.get("year") ?? undefined;
-  const mode = (url.searchParams.get("mode") ?? "accounting").toLowerCase();
+  const mode = (url.searchParams.get("mode") ?? "xls").toLowerCase();
   const apiMode = mode === "hybrid" ? "xls" : mode;
   const rpcName = apiMode === "xls" ? "get_pnl_xls_dashboard" : "get_pnl_dashboard";
 
