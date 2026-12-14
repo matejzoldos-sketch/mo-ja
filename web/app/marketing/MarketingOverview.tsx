@@ -231,7 +231,9 @@ function buildFreshness(data: Payload): FreshnessItem[] {
       label: "Meta CSV",
       value: formatDay(data.meta_through),
       tone: dateLagTone(data.meta_through, covered),
-      title: "Posledný deň v meta_ads_campaign_daily",
+      title: data.meta_through
+        ? `Meta CSV do ${formatDay(data.meta_through)}. Spend po tomto dni v tabuľke ešte nie je.`
+        : "Meta CSV v dátach nie je.",
     },
     {
       id: "journal",
@@ -242,8 +244,9 @@ function buildFreshness(data: Payload): FreshnessItem[] {
           ? "estimate"
           : "ok"
         : "missing",
-      title:
-        "Účtovný denník. Poplatky a Google nad tento dátum môžu ísť z banky alebo odhadu.",
+      title: data.journal_through
+        ? `Denník do ${formatDay(data.journal_through)}. Google nad tento dátum je z banky, ak platba odišla. Poplatky sú z faktúry alebo mesačného odhadu.`
+        : "Účtovný denník chýba. Google a poplatky sa nemajú z čoho vziať.",
     },
   ];
 
@@ -422,33 +425,47 @@ export default function MarketingOverview() {
           (row.orders ?? 0) > 0
       )
     : [];
+  const contextTip = data
+    ? [
+        data.range === "year"
+          ? data.isPartial
+            ? yearLead(data, months).trim()
+            : "Uzavretý rok."
+          : data.isPartial
+            ? data.forecast
+              ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). Nezohľadňuje sezónne výkyvy ani stopnutie kampaní."
+              : "Priebeh mesiaca."
+            : "Uzavretý mesiac.",
+        data.sessions != null
+          ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : null;
 
   return (
     <div className="marketing-overview">
       <div className="marketing-overview__head">
-        <PeriodFilterMenu
-          className="period-filter period-filter--range marketing-overview__period"
-          period={period}
-          onChange={setPeriod}
-          rangeOrder={[]}
-          ariaLabel="Obdobie"
-        />
-        {data ? (
-          <p className="marketing-overview__lead">
-            {data.range === "year"
-              ? data.isPartial
-                ? yearLead(data, months)
-                : "Uzavretý rok. "
-              : data.isPartial
-                ? data.forecast
-                  ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). "
-                  : "Priebeh mesiaca. "
-                : "Uzavretý mesiac. "}
-            {data.sessions != null
-              ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
-              : ""}
-          </p>
-        ) : null}
+        <div className="marketing-overview__period-row">
+          <PeriodFilterMenu
+            className="period-filter period-filter--range marketing-overview__period"
+            period={period}
+            onChange={setPeriod}
+            rangeOrder={[]}
+            ariaLabel="Obdobie"
+          />
+          {contextTip ? (
+            <button
+              type="button"
+              className="marketing-overview__context-tip"
+              title={contextTip}
+              aria-label={contextTip}
+            >
+              i
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {loading ? <p className="msg">Načítavam marketing…</p> : null}
@@ -576,15 +593,6 @@ export default function MarketingOverview() {
               ) : null}
             </div>
           </div>
-
-          {data.forecast ? (
-            <p className="marketing-overview__pace-note">
-              Odhad do konca mesiaca je lineárny prepočet doterajšieho denného
-              tempa. Nezohľadňuje sezónne výkyvy (napr. pred Vianocami) ani
-              prípadné stopnutie kampaní — preto môžu odhadované MER a PNO
-              vyzerať rovnako ako aktuálne.
-            </p>
-          ) : null}
 
           {data.gaps.length > 0 ? (
             <ul className="marketing-overview__gaps">

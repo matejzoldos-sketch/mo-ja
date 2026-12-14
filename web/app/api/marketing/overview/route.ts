@@ -615,20 +615,14 @@ export async function GET(request: Request) {
   if (yearWithoutClosedMonths) {
     gaps.push("V tomto roku ešte nie je uzavretý mesiac.");
   }
+  // Bežné oneskorenie Meta/denníka/sessions je na freshness lište (Aktuálne / Mešká / Odhad).
+  // Do gaps dávame len úplne chýbajúci zdroj — mení to, ako čítať KPI.
   if (!yearWithoutClosedMonths) {
     if (!metaThrough) {
       gaps.push("Meta CSV v dátach nie je.");
-    } else if (metaThrough < coveredThrough) {
-      gaps.push(
-        `Meta CSV siaha do ${skDate(metaThrough)}. Spend po tomto dátume v tabuľke chýba.`
-      );
     }
     if (!journalThrough) {
       gaps.push("Účtovný denník v dátach nie je. Google a poplatky sa nemajú z čoho vziať.");
-    } else if (journalThrough < coveredThrough) {
-      gaps.push(
-        `Účtovný denník siaha do ${skDate(journalThrough)}. Google nad tento dátum je z banky, ak platba odišla. Poplatky sú len tie, ktoré sa dajú doplniť z faktúry alebo mesačného odhadu.`
-      );
     }
   }
   if (revenueBasis === "gross") {
@@ -673,8 +667,6 @@ export async function GET(request: Request) {
   }
   if (!yearWithoutClosedMonths && sessions === 0) {
     gaps.push("Shopify sessions za toto obdobie nie sú, konverzný pomer shopu sa nedá spočítať.");
-  } else if (!yearWithoutClosedMonths && sessionThrough && sessionThrough < coveredThrough) {
-    gaps.push(`Shopify sessions siahajú do ${skDate(sessionThrough)}.`);
   }
 
   function row(args: {

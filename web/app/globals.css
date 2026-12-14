@@ -817,6 +817,12 @@ a:hover {
   gap: 8px;
 }
 
+.marketing-overview__period-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .marketing-overview__period {
   position: relative;
 }
@@ -826,11 +832,32 @@ a:hover {
   overflow: auto;
 }
 
-.marketing-overview__lead {
+.marketing-overview__context-tip {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 1.35rem;
+  height: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
   color: var(--text-muted);
-  font-size: 0.875rem;
-  line-height: 1.4;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+
+.marketing-overview__context-tip:hover,
+.marketing-overview__context-tip:focus-visible {
+  color: var(--text);
+  border-color: var(--text-muted);
+  outline: none;
 }
 
 .marketing-freshness {
@@ -903,16 +930,6 @@ a:hover {
 
 .marketing-overview__kpis {
   margin: 0;
-}
-
-.marketing-overview__pace-note {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 3px solid rgba(202, 138, 4, 0.7);
-  background: rgba(202, 138, 4, 0.08);
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  line-height: 1.45;
 }
 
 .marketing-overview__gaps {
