@@ -1044,6 +1044,8 @@ export async function GET(request: Request) {
       includes_bigdharma: bigdharmaSpend != null,
       meta_csv_spend: round2(metaRowsSpend),
       sessions: sessions > 0 ? sessions : null,
+      session_through: sessionThrough,
+      covered_through: coveredThrough,
       store_cr_pct:
         sessions > 0 ? round2((100 * shopOrders) / sessions) : null,
       bigdharma_pasted_at: bigdharmaPastedAt,
