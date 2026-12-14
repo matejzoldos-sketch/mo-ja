@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PeriodFilterMenu } from "@/app/components/PeriodFilterMenu";
 import MarketingYearChart, {
   type MarketingYearMonth,
@@ -46,9 +46,13 @@ type Payload = {
   blended_pno_pct: number | null;
   includes_bigdharma: boolean;
   sessions: number | null;
+  session_through: string | null;
+  covered_through: string | null;
   store_cr_pct: number | null;
   bigdharma_pasted_at: string | null;
   shopify_synced_at: string | null;
+  meta_through: string | null;
+  journal_through: string | null;
   gaps: string[];
   channels: ChannelRow[];
   monthly: MarketingYearMonth[] | null;
@@ -67,6 +71,24 @@ type Payload = {
     blended_pno_pct: number | null;
   } | null;
 };
+
+type FreshnessTone = "ok" | "lag" | "estimate" | "missing";
+
+type FreshnessItem = {
+  id: string;
+  label: string;
+  value: string;
+  tone: FreshnessTone;
+  title?: string;
+};
+
+type ChannelSignal = {
+  tone: "scale" | "watch" | "cut" | "info";
+  label: string;
+};
+
+const MEDIA_IDS = new Set(["meta", "google", "bigdharma"]);
+const ORGANIC_IDS = new Set(["email", "direct", "unknown", "other"]);
 
 function formatMoney(n: number | null | undefined): string {
   if (n == null) return "—";
@@ -104,9 +126,22 @@ function formatWhen(iso: string | null | undefined): string {
   }).format(new Date(iso));
 }
 
+function formatDay(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const day = iso.slice(0, 10);
+  const [y, m, d] = day.split("-");
+  if (!y || !m || !d) return iso;
+  return `${Number(d)}. ${Number(m)}. ${y}`;
+}
+
 function formatRatio(n: number | null): string {
   if (n == null) return "—";
   return `${n.toFixed(2).replace(".", ",")}×`;
+}
+
+function formatPct(n: number | null | undefined): string {
+  if (n == null) return "—";
+  return `${n.toFixed(1).replace(".", ",")} %`;
 }
 
 function monthsInView(data: Payload): number {
@@ -148,9 +183,144 @@ function goalClass(ok: boolean | null): string {
   return ok ? "kpi-card__goal kpi-card__goal--ok" : "kpi-card__goal kpi-card__goal--over";
 }
 
-function formatPct(n: number | null | undefined): string {
-  if (n == null) return "—";
-  return `${n.toFixed(1).replace(".", ",")} %`;
+function freshnessToneClass(tone: FreshnessTone): string {
+  return `marketing-freshness__chip marketing-freshness__chip--${tone}`;
+}
+
+function freshnessLabel(tone: FreshnessTone): string {
+  if (tone === "ok") return "Aktuálne";
+  if (tone === "lag") return "Mešká";
+  if (tone === "estimate") return "Odhad";
+  return "Chýba";
+}
+
+function dateLagTone(
+  through: string | null | undefined,
+  coveredThrough: string | null | undefined
+): FreshnessTone {
+  if (!through) return "missing";
+  if (!coveredThrough) return "ok";
+  return through < coveredThrough ? "lag" : "ok";
+}
+
+function buildFreshness(data: Payload): FreshnessItem[] {
+  const covered = data.covered_through;
+  const items: FreshnessItem[] = [
+    {
+      id: "shopify",
+      label: "Shopify",
+      value: formatWhen(data.shopify_synced_at),
+      tone: data.shopify_synced_at ? "ok" : "missing",
+      title: "Posledný úspešný sync objednávok",
+    },
+    {
+      id: "sessions",
+      label: "Sessions",
+      value: data.session_through
+        ? formatDay(data.session_through)
+        : data.sessions != null
+          ? "v období"
+          : "—",
+      tone: dateLagTone(data.session_through, covered),
+      title: data.store_cr_pct != null
+        ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)}`
+        : "Shopify sessions",
+    },
+    {
+      id: "meta",
+      label: "Meta CSV",
+      value: formatDay(data.meta_through),
+      tone: dateLagTone(data.meta_through, covered),
+      title: "Posledný deň v meta_ads_campaign_daily",
+    },
+    {
+      id: "journal",
+      label: "Denník",
+      value: formatDay(data.journal_through),
+      tone: data.journal_through
+        ? dateLagTone(data.journal_through, covered) === "lag"
+          ? "estimate"
+          : "ok"
+        : "missing",
+      title:
+        "Účtovný denník. Poplatky a Google nad tento dátum môžu ísť z banky alebo odhadu.",
+    },
+  ];
+
+  if (data.range === "month") {
+    items.push({
+      id: "bigdharma",
+      label: "BigDharma",
+      value: data.bigdharma_pasted_at
+        ? formatWhen(data.bigdharma_pasted_at)
+        : "bez paste",
+      tone: data.bigdharma_pasted_at
+        ? "ok"
+        : data.includes_bigdharma
+          ? "estimate"
+          : "missing",
+      title: "Naposledy uložený Data summary paste",
+    });
+  }
+
+  return items;
+}
+
+function mediaSpendTotal(channels: ChannelRow[]): number {
+  return channels.reduce((sum, row) => {
+    if (!MEDIA_IDS.has(row.id) || row.spend == null) return sum;
+    return sum + row.spend;
+  }, 0);
+}
+
+function channelShare(
+  row: ChannelRow,
+  mediaTotal: number,
+  mktTotal: number,
+  revenue: number
+): string {
+  if (row.kind === "platform") return "—";
+  if (MEDIA_IDS.has(row.id) && row.spend != null && mediaTotal > 0) {
+    return `${formatPct((100 * row.spend) / mediaTotal)} spendu`;
+  }
+  if (row.kind === "fee" && row.spend != null && mktTotal > 0) {
+    return `${formatPct((100 * row.spend) / mktTotal)} mkt`;
+  }
+  if (ORGANIC_IDS.has(row.id) && row.net != null && revenue > 0) {
+    return `${formatPct((100 * row.net) / revenue)} tržieb`;
+  }
+  return "—";
+}
+
+function channelSignal(
+  row: ChannelRow,
+  revenue: number
+): ChannelSignal | null {
+  if (row.kind === "platform" || row.kind === "fee") return null;
+
+  if (row.id === "google" && row.roas != null && row.roas >= 3) {
+    return { tone: "scale", label: "Škálovať" };
+  }
+  if (
+    row.id === "bigdharma" &&
+    row.spend != null &&
+    row.spend > 0 &&
+    (row.roas == null || row.roas < 1)
+  ) {
+    return { tone: "cut", label: "Stopnúť" };
+  }
+  if (row.id === "meta" && row.spend != null && row.spend > 0) {
+    return { tone: "watch", label: "Porovnať" };
+  }
+  if (
+    ORGANIC_IDS.has(row.id) &&
+    row.net != null &&
+    revenue > 0 &&
+    row.net / revenue >= 0.2
+  ) {
+    return { tone: "info", label: "Vysoký podiel" };
+  }
+  return null;
 }
 
 export default function MarketingOverview() {
@@ -164,6 +334,7 @@ export default function MarketingOverview() {
   const [paste, setPaste] = useState("");
   const [pasteErr, setPasteErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [bdOpen, setBdOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -190,6 +361,12 @@ export default function MarketingOverview() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!data?.bigdharma_pasted_at && data?.range === "month") {
+      setBdOpen(true);
+    }
+  }, [data?.bigdharma_pasted_at, data?.range, data?.month]);
+
   async function savePaste() {
     if (!data?.month) return;
     setSaving(true);
@@ -204,6 +381,7 @@ export default function MarketingOverview() {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       setPaste("");
+      setBdOpen(false);
       await load();
     } catch (e) {
       setPasteErr(e instanceof Error ? e.message : String(e));
@@ -212,18 +390,38 @@ export default function MarketingOverview() {
     }
   }
 
+  const freshness = useMemo(
+    () => (data ? buildFreshness(data) : []),
+    [data]
+  );
   const months = data ? monthsInView(data) : 1;
   const revenueTarget =
     data?.revenue_basis === "net" ? MER_REVENUE_GOAL * months : null;
   const spendKnown = data != null && (data.mer != null || data.blended_pno_pct != null);
-  const outlook = data?.forecast ?? null;
-  const mktLimit = data
-    ? getMerTargetsForMonth(
-        data.month ?? data.year ?? "",
-        outlook?.revenue ?? data.revenue
-      ).total_mkt_spend
+  const actualMktLimit = data
+    ? getMerTargetsForMonth(data.month ?? data.year ?? "", data.revenue)
+        .total_mkt_spend
     : null;
-  const spendForLimit = outlook?.total_mkt ?? data?.total_mkt ?? 0;
+  const forecastMktLimit =
+    data?.forecast != null
+      ? getMerTargetsForMonth(
+          data.month ?? data.year ?? "",
+          data.forecast.revenue
+        ).total_mkt_spend
+      : null;
+  const mediaTotal = data ? mediaSpendTotal(data.channels) : 0;
+  const visibleChannels = data
+    ? data.channels.filter(
+        (row) =>
+          row.kind !== "channel" ||
+          row.id === "meta" ||
+          row.id === "google" ||
+          row.id === "bigdharma" ||
+          row.id === "email" ||
+          row.id === "direct" ||
+          (row.orders ?? 0) > 0
+      )
+    : [];
 
   return (
     <div className="marketing-overview">
@@ -243,12 +441,11 @@ export default function MarketingOverview() {
                 : "Uzavretý rok. "
               : data.isPartial
                 ? data.forecast
-                  ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca. "
+                  ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). "
                   : "Priebeh mesiaca. "
                 : "Uzavretý mesiac. "}
-            Shopify sync {formatWhen(data.shopify_synced_at)}.
             {data.sessions != null
-              ? ` Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
+              ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
               : ""}
           </p>
         ) : null}
@@ -259,6 +456,25 @@ export default function MarketingOverview() {
 
       {data ? (
         <>
+          <div
+            className="marketing-freshness"
+            role="status"
+            aria-label="Čerstvosť dát"
+          >
+            {freshness.map((item) => (
+              <span
+                key={item.id}
+                className={freshnessToneClass(item.tone)}
+                title={item.title}
+              >
+                <span className="marketing-freshness__label">{item.label}</span>
+                <strong className="marketing-freshness__value">{item.value}</strong>
+                <span className="marketing-freshness__tone">
+                  {freshnessLabel(item.tone)}
+                </span>
+              </span>
+            ))}
+          </div>
 
           <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
             <div className="kpi-card">
@@ -270,7 +486,7 @@ export default function MarketingOverview() {
               {revenueTarget != null && months > 0 ? (
                 <span
                   className={goalClass(
-                    (outlook?.revenue ?? data.revenue) >= revenueTarget
+                    data.revenue >= revenueTarget
                   )}
                 >
                   cieľ {formatMoney(revenueTarget)}
@@ -296,17 +512,22 @@ export default function MarketingOverview() {
                   ? "Meta, Google, fee, BigDharma"
                   : "Meta, Google, fee · bez BigDharma"}
               </span>
-              {data.revenue_basis === "net" && mktLimit != null ? (
+              {data.revenue_basis === "net" && actualMktLimit != null ? (
                 <span
                   className={goalClass(
-                    spendKnown ? spendForLimit <= mktLimit : null
+                    spendKnown ? data.total_mkt <= actualMktLimit : null
                   )}
                 >
-                  max {formatMoney(mktLimit)} · {MER_PNO_MAX_PCT} % tržieb
+                  max {formatMoney(actualMktLimit)} · {MER_PNO_MAX_PCT} % aktuálnych
                 </span>
               ) : (
                 <span className="kpi-card__goal">max {MER_PNO_MAX_PCT} % tržieb</span>
               )}
+              {data.forecast && forecastMktLimit != null ? (
+                <YearSoFar>
+                  {`odhad max ${formatMoney(forecastMktLimit)} · ${MER_PNO_MAX_PCT} % z odhadu konca mesiaca`}
+                </YearSoFar>
+              ) : null}
               {data.ytd ? (
                 <YearSoFar>{`celý rok doteraz ${formatMoney(data.ytd.total_mkt)}`}</YearSoFar>
               ) : null}
@@ -320,9 +541,7 @@ export default function MarketingOverview() {
               <span className="kpi-card__suffix">tržby / marketing</span>
               <span
                 className={goalClass(
-                  (outlook?.mer ?? data.mer) == null
-                    ? null
-                    : (outlook?.mer ?? data.mer)! >= MER_GOAL_MIN
+                  data.mer == null ? null : data.mer >= MER_GOAL_MIN
                 )}
               >
                 cieľ ≥ {formatRatio(MER_GOAL_MIN)}
@@ -342,10 +561,9 @@ export default function MarketingOverview() {
               <span className="kpi-card__suffix">marketing / tržby</span>
               <span
                 className={goalClass(
-                  (outlook?.blended_pno_pct ?? data.blended_pno_pct) == null
+                  data.blended_pno_pct == null
                     ? null
-                    : (outlook?.blended_pno_pct ?? data.blended_pno_pct)! <=
-                      MER_PNO_MAX_PCT
+                    : data.blended_pno_pct <= MER_PNO_MAX_PCT
                 )}
               >
                 max {formatPct(MER_PNO_MAX_PCT)}
@@ -358,6 +576,15 @@ export default function MarketingOverview() {
               ) : null}
             </div>
           </div>
+
+          {data.forecast ? (
+            <p className="marketing-overview__pace-note">
+              Odhad do konca mesiaca je lineárny prepočet doterajšieho denného
+              tempa. Nezohľadňuje sezónne výkyvy (napr. pred Vianocami) ani
+              prípadné stopnutie kampaní — preto môžu odhadované MER a PNO
+              vyzerať rovnako ako aktuálne.
+            </p>
+          ) : null}
 
           {data.gaps.length > 0 ? (
             <ul className="marketing-overview__gaps">
@@ -375,8 +602,9 @@ export default function MarketingOverview() {
             <h2>Kanály</h2>
             <p className="bigdharma-panel__note">
               Spend vedľa Shopify last-touch. ROAS a CPA sú naše tržby a
-              objednávky delené ich spendom. Riadok „Podľa Meta Ads“ sa do
-              súčtu marketingu nepočíta.
+              objednávky delené ich spendom. Podiel pri Meta/Google/BigDharma je
+              zo mediálneho spendu; pri organických riadkoch zo tržieb. Riadok
+              „Podľa Meta Ads“ sa do súčtu marketingu nepočíta.
               {data.range === "year" && data.ytd
                 ? " Tabuľka je celý rok doteraz, vrátane prebiehajúceho mesiaca. Odhad konca mesiaca tu nie je."
                 : ""}
@@ -386,7 +614,9 @@ export default function MarketingOverview() {
                 <thead>
                   <tr>
                     <th>Kanál</th>
+                    <th>Signál</th>
                     <th className="num">Spend</th>
+                    <th className="num">Podiel</th>
                     <th className="num">Objednávky</th>
                     <th className="num">
                       {data.revenue_basis === "gross" ? "S DPH" : "Net"}
@@ -396,75 +626,105 @@ export default function MarketingOverview() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.channels
-                    .filter(
-                      (row) =>
-                        row.kind !== "channel" ||
-                        row.id === "meta" ||
-                        row.id === "google" ||
-                        row.id === "bigdharma" ||
-                        row.id === "email" ||
-                        row.id === "direct" ||
-                        (row.orders ?? 0) > 0
-                    )
-                    .map((row) => (
+                  {visibleChannels.map((row) => {
+                    const signal = channelSignal(row, data.revenue);
+                    return (
                       <tr
                         key={row.id}
-                        className={
-                          row.kind === "platform" ? "marketing-overview__platform" : undefined
-                        }
+                        className={[
+                          row.kind === "platform"
+                            ? "marketing-overview__platform"
+                            : "",
+                          signal ? `marketing-channel--${signal.tone}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined}
                       >
                         <td>{row.label}</td>
+                        <td>
+                          {signal ? (
+                            <span
+                              className={`marketing-channel-signal marketing-channel-signal--${signal.tone}`}
+                            >
+                              {signal.label}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
                         <td className="num">{formatMoney(row.spend)}</td>
+                        <td className="num">
+                          {channelShare(
+                            row,
+                            mediaTotal,
+                            data.total_mkt,
+                            data.revenue
+                          )}
+                        </td>
                         <td className="num">{formatInt(row.orders)}</td>
                         <td className="num">{formatMoney(row.net)}</td>
                         <td className="num">{formatRatio(row.roas)}</td>
                         <td className="num">{formatMoney(row.cpa)}</td>
                       </tr>
-                    ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </section>
 
           {data.range === "month" && data.month ? (
-          <section className="table-card">
-            <h2>BigDharma paste</h2>
-            <p className="bigdharma-panel__note">
-              Celá mesačná tabuľka Data summary pre {formatMonth(data.month)}.
-              Nový paste prepíše predchádzajúci.
-              {data.bigdharma_pasted_at
-                ? ` Naposledy ${formatWhen(data.bigdharma_pasted_at)}.`
-                : ""}
-            </p>
-            <form
-              className="bigdharma-paste"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void savePaste();
-              }}
-            >
-              <label className="bigdharma-paste__label" htmlFor="bigdharma-paste">
-                Data summary
-              </label>
-              <textarea
-                id="bigdharma-paste"
-                className="bigdharma-paste__text"
-                rows={8}
-                value={paste}
-                placeholder={"Formats\tCLICKS\tIMPRESSIONS\tCONVERSIONS\tVIDEO VIEWS\tAVG: CPC/CPV (€)\tPRICE (€)"}
-                onChange={(event) => setPaste(event.target.value)}
-              />
+            <section className="table-card marketing-bd-collapse">
               <button
-                type="submit"
-                className="dashboard-export-btn dashboard-export-btn--accent"
-                disabled={saving || !paste.trim()}
+                type="button"
+                className="marketing-bd-collapse__toggle"
+                aria-expanded={bdOpen}
+                onClick={() => setBdOpen((open) => !open)}
               >
-                {saving ? "Ukladám…" : "Uložiť paste"}
+                <span>
+                  BigDharma paste
+                  {data.bigdharma_pasted_at
+                    ? ` · naposledy ${formatWhen(data.bigdharma_pasted_at)}`
+                    : " · ešte nie je"}
+                </span>
+                <span aria-hidden>{bdOpen ? "▴" : "▾"}</span>
               </button>
-              {pasteErr ? <p className="msg msg--error">{pasteErr}</p> : null}
-            </form>
-          </section>
+              {bdOpen ? (
+                <>
+                  <p className="bigdharma-panel__note">
+                    Celá mesačná tabuľka Data summary pre {formatMonth(data.month)}.
+                    Nový paste prepíše predchádzajúci.
+                  </p>
+                  <form
+                    className="bigdharma-paste"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void savePaste();
+                    }}
+                  >
+                    <label className="bigdharma-paste__label" htmlFor="bigdharma-paste">
+                      Data summary
+                    </label>
+                    <textarea
+                      id="bigdharma-paste"
+                      className="bigdharma-paste__text"
+                      rows={8}
+                      value={paste}
+                      placeholder={"Formats\tCLICKS\tIMPRESSIONS\tCONVERSIONS\tVIDEO VIEWS\tAVG: CPC/CPV (€)\tPRICE (€)"}
+                      onChange={(event) => setPaste(event.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="dashboard-export-btn dashboard-export-btn--accent"
+                      disabled={saving || !paste.trim()}
+                    >
+                      {saving ? "Ukladám…" : "Uložiť paste"}
+                    </button>
+                    {pasteErr ? <p className="msg msg--error">{pasteErr}</p> : null}
+                  </form>
+                </>
+              ) : null}
+            </section>
           ) : (
             <p className="bigdharma-panel__note">
               BigDharma spend sa vkladá po mesiacoch. V ročnom pohľade sa sčítajú
