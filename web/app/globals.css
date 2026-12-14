@@ -817,12 +817,6 @@ a:hover {
   gap: 8px;
 }
 
-.marketing-overview__period-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .marketing-overview__period {
   position: relative;
 }
@@ -832,11 +826,19 @@ a:hover {
   overflow: auto;
 }
 
+.marketing-overview__kpis .kpi-card__label {
+  margin-bottom: 0;
+}
+
+.marketing-overview__kpis .kpi-card__label-row {
+  margin-bottom: 8px;
+}
+
 .marketing-overview__context-tip {
   appearance: none;
   flex: 0 0 auto;
-  width: 1.35rem;
-  height: 1.35rem;
+  width: 1.15rem;
+  height: 1.15rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -847,7 +849,7 @@ a:hover {
   background: var(--surface);
   color: var(--text-muted);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 700;
   line-height: 1;
   cursor: help;
