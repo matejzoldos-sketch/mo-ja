@@ -466,7 +466,7 @@ async function fetchPnlPayload(mode: PnlMode): Promise<PnlPayload> {
 
 export default function PnlPanel() {
   const [data, setData] = useState<PnlPayload | null>(null);
-  const [mode, setMode] = useState<PnlMode>("accounting");
+  const [mode, setMode] = useState<PnlMode>("xls_real");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pdfExporting, setPdfExporting] = useState(false);

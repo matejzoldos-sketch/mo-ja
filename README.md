@@ -149,12 +149,12 @@ CSV môže byť export **kampaní** alebo **zostáv reklám** (`Názov kampane` 
 python etl/import_pnl_xls_results.py --xlsx-path "docs/MO-JA_report_2026.xlsx"
 ```
 
-Import ide do `pnl_xls_results_monthly` a `pnl_xls_expenses_monthly`. Dashboard `/pnl` má štyri pohľady (predvolený **Účtovníctvo**):
+Import ide do `pnl_xls_results_monthly` a `pnl_xls_expenses_monthly`. Dashboard `/pnl` má štyri pohľady (predvolený **XLS · reálne COGS**):
 
 1. **Účtovníctvo** — `get_pnl_dashboard`: tržby 6xx a OPEX 5xx z denníka, COGS = účet **504** (bez 42 % flooru); OPEX zahŕňa aj odpisy 551.
 2. **Účtovníctvo · reálne COGS** — tržby a OPEX z denníka; COGS = **42 %** čistých tržieb za tovar z XLS (produkty − doprava, nákup Orin).
 3. **XLS (Výsledky)** — `get_pnl_xls_dashboard`.
-4. **XLS · reálne COGS** — tržby a OPEX z XLS, COGS = **42 %** tovaru (predtým „Hybrid“).
+4. **XLS · reálne COGS** — tržby a OPEX z XLS, COGS = **42 %** tovaru (predtým „Hybrid“); predvolený pohľad a model `/zdravie`.
 
 Cost-structure tabuľka má sekcie Tovar a Prevádzka. MD export vie stiahnuť všetky štyri pohľady naraz. `/zdravie` ostáva na hybridnom modeli (XLS + 42 % tovaru).
 
