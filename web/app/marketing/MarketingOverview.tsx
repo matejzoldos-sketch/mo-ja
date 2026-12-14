@@ -178,6 +178,20 @@ function YearSoFar({ children }: { children: string }) {
   );
 }
 
+function ScorecardTip({ tip }: { tip: string | null }) {
+  if (!tip) return null;
+  return (
+    <button
+      type="button"
+      className="marketing-overview__context-tip"
+      title={tip}
+      aria-label={tip}
+    >
+      i
+    </button>
+  );
+}
+
 function goalClass(ok: boolean | null): string {
   if (ok == null) return "kpi-card__goal";
   return ok ? "kpi-card__goal kpi-card__goal--ok" : "kpi-card__goal kpi-card__goal--over";
@@ -425,47 +439,53 @@ export default function MarketingOverview() {
           (row.orders ?? 0) > 0
       )
     : [];
-  const contextTip = data
+  const periodContext = data
+    ? data.range === "year"
+      ? data.isPartial
+        ? yearLead(data, months).trim()
+        : "Uzavretý rok."
+      : data.isPartial
+        ? data.forecast
+          ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). Nezohľadňuje sezónne výkyvy ani stopnutie kampaní."
+          : "Priebeh mesiaca."
+        : "Uzavretý mesiac."
+    : null;
+  const sessionsTip =
+    data?.sessions != null
+      ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
+      : null;
+  const revenueTip = [periodContext, sessionsTip].filter(Boolean).join(" ") || null;
+  const marketingTip = data
     ? [
-        data.range === "year"
-          ? data.isPartial
-            ? yearLead(data, months).trim()
-            : "Uzavretý rok."
-          : data.isPartial
-            ? data.forecast
-              ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). Nezohľadňuje sezónne výkyvy ani stopnutie kampaní."
-              : "Priebeh mesiaca."
-            : "Uzavretý mesiac.",
-        data.sessions != null
-          ? `Konverzný pomer shopu ${formatPct(data.store_cr_pct)} (${formatInt(data.sessions)} sessions).`
-          : null,
+        periodContext,
+        data.forecast
+          ? "Max 18 % aktuálnych je z doterajších tržieb; odhad max je 18 % z odhadu konca mesiaca."
+          : `Max spend je ${MER_PNO_MAX_PCT} % tržieb.`,
       ]
         .filter(Boolean)
         .join(" ")
+    : null;
+  const ratioTip = data
+    ? [
+        periodContext,
+        data.forecast
+          ? "Pri rovnakom tempe tržieb aj marketingu vyjde odhad MER/PNO rovnaký ako aktuálny."
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || null
     : null;
 
   return (
     <div className="marketing-overview">
       <div className="marketing-overview__head">
-        <div className="marketing-overview__period-row">
-          <PeriodFilterMenu
-            className="period-filter period-filter--range marketing-overview__period"
-            period={period}
-            onChange={setPeriod}
-            rangeOrder={[]}
-            ariaLabel="Obdobie"
-          />
-          {contextTip ? (
-            <button
-              type="button"
-              className="marketing-overview__context-tip"
-              title={contextTip}
-              aria-label={contextTip}
-            >
-              i
-            </button>
-          ) : null}
-        </div>
+        <PeriodFilterMenu
+          className="period-filter period-filter--range marketing-overview__period"
+          period={period}
+          onChange={setPeriod}
+          rangeOrder={[]}
+          ariaLabel="Obdobie"
+        />
       </div>
 
       {loading ? <p className="msg">Načítavam marketing…</p> : null}
@@ -495,9 +515,12 @@ export default function MarketingOverview() {
 
           <div className="kpi-grid kpi-grid--four marketing-overview__kpis">
             <div className="kpi-card">
-              <span className="kpi-card__label">
-                {data.revenue_basis === "gross" ? "Tržby s DPH" : "Tržby bez DPH"}
-              </span>
+              <div className="kpi-card__label-row">
+                <span className="kpi-card__label">
+                  {data.revenue_basis === "gross" ? "Tržby s DPH" : "Tržby bez DPH"}
+                </span>
+                <ScorecardTip tip={revenueTip} />
+              </div>
               <strong className="kpi-card__value">{formatMoney(data.revenue)}</strong>
               <span className="kpi-card__suffix">{formatInt(data.orders)} objednávok</span>
               {revenueTarget != null && months > 0 ? (
@@ -522,7 +545,10 @@ export default function MarketingOverview() {
               ) : null}
             </div>
             <div className="kpi-card">
-              <span className="kpi-card__label">Marketing</span>
+              <div className="kpi-card__label-row">
+                <span className="kpi-card__label">Marketing</span>
+                <ScorecardTip tip={marketingTip} />
+              </div>
               <strong className="kpi-card__value">{formatMoney(data.total_mkt)}</strong>
               <span className="kpi-card__suffix">
                 {data.includes_bigdharma
@@ -553,7 +579,10 @@ export default function MarketingOverview() {
               ) : null}
             </div>
             <div className="kpi-card">
-              <span className="kpi-card__label">MER</span>
+              <div className="kpi-card__label-row">
+                <span className="kpi-card__label">MER</span>
+                <ScorecardTip tip={ratioTip} />
+              </div>
               <strong className="kpi-card__value">{formatRatio(data.mer)}</strong>
               <span className="kpi-card__suffix">tržby / marketing</span>
               <span
@@ -571,7 +600,10 @@ export default function MarketingOverview() {
               ) : null}
             </div>
             <div className="kpi-card">
-              <span className="kpi-card__label">Blended PNO</span>
+              <div className="kpi-card__label-row">
+                <span className="kpi-card__label">Blended PNO</span>
+                <ScorecardTip tip={ratioTip} />
+              </div>
               <strong className="kpi-card__value">
                 {formatPct(data.blended_pno_pct)}
               </strong>
