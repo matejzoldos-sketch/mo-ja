@@ -239,8 +239,8 @@ function resolveOverviewPeriod(
   let year = url.searchParams.get("year");
 
   if (!range && !month && !year) {
-    range = "month";
-    month = currentYm;
+    range = "year";
+    year = currentYear;
   }
 
   if (range === "year" || (year && range !== "month")) {
