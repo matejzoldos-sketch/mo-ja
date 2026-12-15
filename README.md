@@ -140,7 +140,7 @@ CSV môže byť export **kampaní** alebo **zostáv reklám** (`Názov kampane` 
 
 - **Ads / media:** Meta spend z CSV (`meta_ads_campaign_daily`; kampaň alebo ad set, default replace dní) od 2026-01-01; Google Ads z denníka (`google_ads`), ak v mesiaci chýba — z Tatra MOJA účtu (debet: `tradingPartyIdentification` google+ads, text „google reklamy“, nie Workspace). Meta FP v denníku ostáva `ads_skip` (bez double-count). Spend v prehľade ide cez RPC `get_shopify_marketing_mer_dashboard`.
 - **Agentúra / poplatky:** Google agentúra (VK) z denníka, ak v mesiaci chýba — z Tatra MOJA účtu. Meta agency: riadky denníka (`meta_agency_journal`) → ak chýbajú, debet Tatra `honzabartos` → od 2026-09-01 dočasný fix 1014,71 €/mes (kým nepríde faktúra). Prebiehajúci mesiac sa alikvotuje podľa uplynutých dní. V tabuľke kanálov ako riadok Poplatky.
-- **BigDharma:** ručný paste Data summary (`POST /api/marketing/bigdharma` → `bigdharma_spend_snapshots`; kumulatívny stav mesiaca, zobrazenie berie najnovší paste). Spend od 2026-11; v ročnom pohľade súčet vložených mesiacov. Chýbajúci paste sa do súčtu marketingu nepočíta.
+- **BigDharma:** ručný paste Data summary (`POST /api/marketing/bigdharma` → `bigdharma_spend_snapshots`; kumulatívny stav mesiaca, zobrazenie berie najnovší paste). Čip aj paste formulár sú v mesačnom aj ročnom pohľade; v roku sa ukladá aktuálny mesiac. Spend od 2026-11; v ročnom pohľade súčet vložených mesiacov. Chýbajúci paste sa do súčtu marketingu nepočíta.
 - UTM atribúcia (`MarketingUtmClient.tsx`) nie je v živom `/marketing`. `/scaling` redirectuje sem.
 
 ## P&L

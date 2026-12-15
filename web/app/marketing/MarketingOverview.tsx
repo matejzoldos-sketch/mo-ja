@@ -50,6 +50,7 @@ type Payload = {
   covered_through: string | null;
   store_cr_pct: number | null;
   bigdharma_pasted_at: string | null;
+  bigdharma_month: string | null;
   shopify_synced_at: string | null;
   meta_through: string | null;
   journal_through: string | null;
@@ -264,23 +265,42 @@ function buildFreshness(data: Payload): FreshnessItem[] {
     },
   ];
 
-  if (data.range === "month") {
-    items.push({
-      id: "bigdharma",
-      label: "BigDharma",
-      value: data.bigdharma_pasted_at
-        ? formatWhen(data.bigdharma_pasted_at)
-        : "bez paste",
-      tone: data.bigdharma_pasted_at
-        ? "ok"
-        : data.includes_bigdharma
-          ? "estimate"
-          : "missing",
-      title: "Naposledy uložený Data summary paste",
-    });
-  }
+  const currentYm = resolveScorecardMonth("mtd");
+  const expectedPasteMonth =
+    data.range === "month"
+      ? data.month
+      : data.year === currentYm.slice(0, 4)
+        ? currentYm
+        : null;
+  const pasteBehind =
+    expectedPasteMonth != null &&
+    data.bigdharma_month != null &&
+    data.bigdharma_month < expectedPasteMonth;
+  items.push({
+    id: "bigdharma",
+    label: "BigDharma",
+    value: data.bigdharma_pasted_at
+      ? formatWhen(data.bigdharma_pasted_at)
+      : "bez paste",
+    tone: data.bigdharma_pasted_at
+      ? pasteBehind
+        ? "lag"
+        : "ok"
+      : data.includes_bigdharma
+        ? "estimate"
+        : "missing",
+    title: data.bigdharma_month
+      ? `Naposledy uložený Data summary paste za ${formatMonth(data.bigdharma_month)}.`
+      : "Naposledy uložený Data summary paste",
+  });
 
   return items;
+}
+
+function pasteTargetMonth(data: Payload): string | null {
+  if (data.range === "month") return data.month;
+  const currentYm = resolveScorecardMonth("mtd");
+  return data.year === currentYm.slice(0, 4) ? currentYm : null;
 }
 
 function mediaSpendTotal(channels: ChannelRow[]): number {
@@ -378,14 +398,17 @@ export default function MarketingOverview() {
     void load();
   }, [load]);
 
+  const pasteMonth = data ? pasteTargetMonth(data) : null;
+
   useEffect(() => {
-    if (!data?.bigdharma_pasted_at && data?.range === "month") {
+    if (!data || !pasteMonth) return;
+    if (data.bigdharma_month !== pasteMonth || !data.bigdharma_pasted_at) {
       setBdOpen(true);
     }
-  }, [data?.bigdharma_pasted_at, data?.range, data?.month]);
+  }, [data, pasteMonth]);
 
   async function savePaste() {
-    if (!data?.month) return;
+    if (!pasteMonth) return;
     setSaving(true);
     setPasteErr(null);
     try {
@@ -393,7 +416,7 @@ export default function MarketingOverview() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ month: data.month, text: paste }),
+        body: JSON.stringify({ month: pasteMonth, text: paste }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
@@ -713,7 +736,7 @@ export default function MarketingOverview() {
             </div>
           </section>
 
-          {data.range === "month" && data.month ? (
+          {pasteMonth ? (
             <section className="table-card marketing-bd-collapse">
               <button
                 type="button"
@@ -732,8 +755,11 @@ export default function MarketingOverview() {
               {bdOpen ? (
                 <>
                   <p className="bigdharma-panel__note">
-                    Celá mesačná tabuľka Data summary pre {formatMonth(data.month)}.
+                    Celá mesačná tabuľka Data summary pre {formatMonth(pasteMonth)}.
                     Nový paste prepíše predchádzajúci.
+                    {data.range === "year"
+                      ? " V roku sa ukladá aktuálny mesiac a do súčtu ide posledný paste každého mesiaca."
+                      : ""}
                   </p>
                   <form
                     className="bigdharma-paste"
@@ -767,7 +793,7 @@ export default function MarketingOverview() {
             </section>
           ) : (
             <p className="bigdharma-panel__note">
-              BigDharma spend sa vkladá po mesiacoch. V ročnom pohľade sa sčítajú
+              BigDharma spend sa vkladá po mesiacoch. V tomto roku sa sčítajú
               posledné paste jednotlivých mesiacov.
             </p>
           )}
