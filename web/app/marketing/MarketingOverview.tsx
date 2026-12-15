@@ -30,6 +30,7 @@ type ChannelDetail = {
   net: number | null;
   roas: number | null;
   cpa: number | null;
+  pixels?: number | null;
 };
 
 type ChannelRow = {
@@ -701,7 +702,7 @@ export default function MarketingOverview() {
               „Meta podľa Meta“ sa do súčtu marketingu nepočíta. Pod ním sú
               kampane z Meta CSV. Pod Shopify kanálmi sú UTM kampane, objednávky
               a tržby bez vlastného spendu. Pod BigDharmou sú formáty z paste;
-              číslo v objednávkach je pixel konverzia.
+              pixel konverzie sú pri názve formátu, v objednávkach ostáva Shopify.
               {data.range === "year" && data.ytd
                 ? " Tabuľka je celý rok doteraz, vrátane prebiehajúceho mesiaca. Odhad konca mesiaca tu nie je."
                 : ""}
@@ -770,6 +771,14 @@ export default function MarketingOverview() {
                               <span className="marketing-channel-detail__label">
                                 {detail.label}
                               </span>
+                              {detail.pixels != null ? (
+                                <span
+                                  className="marketing-channel-detail__pixels"
+                                  title="Pixel konverzie z BigDharma paste, nie Shopify objednávky"
+                                >
+                                  {formatInt(detail.pixels)} pixel
+                                </span>
+                              ) : null}
                             </td>
                             <td>
                               <span className="marketing-channel-detail__tag">
@@ -778,16 +787,7 @@ export default function MarketingOverview() {
                             </td>
                             <td className="num">{formatMoney(detail.spend)}</td>
                             <td className="num">{detailShare(detail, row)}</td>
-                            <td
-                              className="num"
-                              title={
-                                detail.basis === "bigdharma"
-                                  ? "Pixel konverzie, nie Shopify objednávky"
-                                  : undefined
-                              }
-                            >
-                              {formatInt(detail.orders)}
-                            </td>
+                            <td className="num">{formatInt(detail.orders)}</td>
                             <td className="num">{formatMoney(detail.net)}</td>
                             <td className="num">{formatRatio(detail.roas)}</td>
                             <td className="num">{formatMoney(detail.cpa)}</td>
