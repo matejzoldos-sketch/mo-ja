@@ -3,6 +3,12 @@ import { isAuthorizedRequest } from "@/lib/dashboardAuth";
 import { jsonNoStoreHeaders } from "@/lib/apiJsonNoStore";
 import { formatRpcError, MISSING_SUPABASE_CONFIG } from "@/lib/formatRpcError";
 import {
+  bigdharmaFormatDetails,
+  metaCampaignDetails,
+  shopifyCampaignDetails,
+  type ChannelDetail,
+} from "@/lib/marketingChannelDetails";
+import {
   marketingChannelId,
   type MarketingChannelId,
 } from "@/lib/marketingChannels";
@@ -17,6 +23,7 @@ type OrderRow = {
   created_at: string | null;
   utm_source: string | null;
   utm_medium: string | null;
+  utm_campaign: string | null;
   total_price: number | string | null;
   total_price_net: number | string | null;
   financial_status: string | null;
@@ -24,6 +31,7 @@ type OrderRow = {
 
 type MetaRow = {
   report_date: string;
+  campaign_name: string | null;
   spend_eur: number | string | null;
   purchase_value_eur: number | string | null;
   purchases_count: number | string | null;
@@ -33,6 +41,7 @@ type SpendSnap = {
   period_month: string;
   pasted_at: string;
   price_eur: number | string;
+  formats?: unknown;
 };
 
 type OverviewPeriod = {
@@ -239,8 +248,8 @@ function resolveOverviewPeriod(
   let year = url.searchParams.get("year");
 
   if (!range && !month && !year) {
-    range = "year";
-    year = currentYear;
+    range = "month";
+    month = currentYm;
   }
 
   if (range === "year" || (year && range !== "month")) {
@@ -369,11 +378,11 @@ export async function GET(request: Request) {
   const openBounds = openYm ? monthBounds(openYm) : null;
 
   const orderPath =
-    "shopify_orders?select=created_at,utm_source,utm_medium,total_price,total_price_net,financial_status" +
+    "shopify_orders?select=created_at,utm_source,utm_medium,utm_campaign,total_price,total_price_net,financial_status" +
     `&created_at=gte.${encodeURIComponent(period.start)}` +
     `&created_at=lt.${encodeURIComponent(period.end)}`;
   const metaPath =
-    "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
+    "meta_ads_campaign_daily?select=report_date,campaign_name,spend_eur,purchase_value_eur,purchases_count" +
     `&report_date=gte.${dateFrom}&report_date=lt.${dateTo}`;
 
   const [ordersRes, metaRes, merRes, customersRes, snapRes, metaMaxRes, journalMaxRes, syncRes, sessionsRes, openOrdersRes, openMetaRes] =
@@ -400,9 +409,9 @@ export async function GET(request: Request) {
         supabaseUrl,
         serviceKey,
         period.range === "month"
-          ? "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur" +
+          ? "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur,formats" +
               `&period_month=eq.${period.month}-01&order=pasted_at.desc&limit=1`
-          : "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur" +
+          : "bigdharma_spend_snapshots?select=period_month,pasted_at,price_eur,formats" +
               `&period_month=gte.${period.year}-01-01&period_month=lt.${Number(period.year) + 1}-01-01` +
               "&order=pasted_at.desc&limit=200"
       ),
@@ -431,7 +440,7 @@ export async function GET(request: Request) {
         ? getAll<OrderRow>(
             supabaseUrl,
             serviceKey,
-            "shopify_orders?select=created_at,utm_source,utm_medium,total_price,total_price_net,financial_status" +
+            "shopify_orders?select=created_at,utm_source,utm_medium,utm_campaign,total_price,total_price_net,financial_status" +
               `&created_at=gte.${encodeURIComponent(openBounds.start)}` +
               `&created_at=lt.${encodeURIComponent(openBounds.end)}`
           )
@@ -440,7 +449,7 @@ export async function GET(request: Request) {
         ? getAll<MetaRow>(
             supabaseUrl,
             serviceKey,
-            "meta_ads_campaign_daily?select=report_date,spend_eur,purchase_value_eur,purchases_count" +
+            "meta_ads_campaign_daily?select=report_date,campaign_name,spend_eur,purchase_value_eur,purchases_count" +
               `&report_date=gte.${openBounds.start.slice(0, 10)}` +
               `&report_date=lt.${openBounds.end.slice(0, 10)}`
           )
@@ -821,6 +830,44 @@ export async function GET(request: Request) {
     }),
   ];
 
+  const detailOrders = [
+    ...ordersRes.data,
+    ...(openYm && !openOrdersRes.error ? openOrdersRes.data : []),
+  ];
+  const detailMeta = [
+    ...metaRes.data,
+    ...(openYm && !openMetaRes.error ? openMetaRes.data : []),
+  ];
+  const detailSnaps = [...snaps, ...(openMonthSnap ? [openMonthSnap] : [])];
+  const metaDetails = metaCampaignDetails(detailMeta);
+  const formatDetails = bigdharmaFormatDetails(detailSnaps);
+  const shopifyDetailChannels = new Set<MarketingChannelId>([
+    "meta",
+    "google",
+    "bigdharma",
+    "email",
+    "direct",
+    "unknown",
+    "other",
+  ]);
+  const channelRows = channels.map((channel) => {
+    if (channel.id === "meta_reported") {
+      return { ...channel, details: metaDetails };
+    }
+    if (!shopifyDetailChannels.has(channel.id as MarketingChannelId)) {
+      return { ...channel, details: [] as ChannelDetail[] };
+    }
+    const utm = shopifyCampaignDetails(
+      detailOrders,
+      channel.id as MarketingChannelId,
+      revenueBasis
+    );
+    return {
+      ...channel,
+      details: channel.id === "bigdharma" ? [...formatDetails, ...utm] : utm,
+    };
+  });
+
   const customers = (() => {
     const data = customersRes.data;
     if (!data?.months?.length) return null;
@@ -1052,7 +1099,7 @@ export async function GET(request: Request) {
       meta_through: metaThrough,
       journal_through: journalThrough,
       gaps,
-      channels,
+      channels: channelRows,
       monthly,
       ytd,
       forecast: monthForecast,

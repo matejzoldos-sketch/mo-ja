@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { PeriodFilterMenu } from "@/app/components/PeriodFilterMenu";
 import MarketingYearChart, {
   type MarketingYearMonth,
@@ -21,6 +21,17 @@ import {
   getMerTargetsForMonth,
 } from "@/lib/marketingMerTargets";
 
+type ChannelDetail = {
+  id: string;
+  label: string;
+  basis: "shopify" | "meta_ads" | "bigdharma";
+  spend: number | null;
+  orders: number | null;
+  net: number | null;
+  roas: number | null;
+  cpa: number | null;
+};
+
 type ChannelRow = {
   id: string;
   label: string;
@@ -31,6 +42,7 @@ type ChannelRow = {
   cpa: number | null;
   inTotal: boolean;
   kind: "channel" | "platform" | "fee";
+  details?: ChannelDetail[];
 };
 
 type Payload = {
@@ -329,6 +341,25 @@ function channelShare(
   return "—";
 }
 
+function detailShare(detail: ChannelDetail, parent: ChannelRow): string {
+  if (detail.basis === "shopify") {
+    if (detail.net != null && parent.net != null && parent.net > 0) {
+      return formatPct((100 * detail.net) / parent.net);
+    }
+    return "—";
+  }
+  if (detail.spend != null && parent.spend != null && parent.spend > 0) {
+    return formatPct((100 * detail.spend) / parent.spend);
+  }
+  return "—";
+}
+
+function detailTag(basis: ChannelDetail["basis"]): string {
+  if (basis === "shopify") return "UTM";
+  if (basis === "meta_ads") return "Meta";
+  return "Formát";
+}
+
 function channelSignal(
   row: ChannelRow,
   revenue: number
@@ -362,8 +393,8 @@ function channelSignal(
 
 export default function MarketingOverview() {
   const [period, setPeriod] = useState<PeriodFilter>({
-    range: "year",
-    year: resolveScorecardMonth("mtd").slice(0, 4),
+    range: "month",
+    month: resolveScorecardMonth("mtd"),
   });
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -667,7 +698,10 @@ export default function MarketingOverview() {
               Spend vedľa Shopify last-touch. ROAS a CPA sú naše tržby a
               objednávky delené ich spendom. Podiel pri Meta/Google/BigDharma je
               zo mediálneho spendu; pri organických riadkoch zo tržieb. Riadok
-              „Meta podľa Meta“ sa do súčtu marketingu nepočíta.
+              „Meta podľa Meta“ sa do súčtu marketingu nepočíta. Pod ním sú
+              kampane z Meta CSV. Pod Shopify kanálmi sú UTM kampane, objednávky
+              a tržby bez vlastného spendu. Pod BigDharmou sú formáty z paste;
+              číslo v objednávkach je pixel konverzia.
               {data.range === "year" && data.ytd
                 ? " Tabuľka je celý rok doteraz, vrátane prebiehajúceho mesiaca. Odhad konca mesiaca tu nie je."
                 : ""}
@@ -691,44 +725,75 @@ export default function MarketingOverview() {
                 <tbody>
                   {visibleChannels.map((row) => {
                     const signal = channelSignal(row, data.revenue);
+                    const details = row.details ?? [];
                     return (
-                      <tr
-                        key={row.id}
-                        className={[
-                          row.kind === "platform"
-                            ? "marketing-overview__platform"
-                            : "",
-                          signal ? `marketing-channel--${signal.tone}` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ") || undefined}
-                      >
-                        <td>{row.label}</td>
-                        <td>
-                          {signal ? (
-                            <span
-                              className={`marketing-channel-signal marketing-channel-signal--${signal.tone}`}
+                      <Fragment key={row.id}>
+                        <tr
+                          className={[
+                            row.kind === "platform"
+                              ? "marketing-overview__platform"
+                              : "",
+                            signal ? `marketing-channel--${signal.tone}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined}
+                        >
+                          <td>{row.label}</td>
+                          <td>
+                            {signal ? (
+                              <span
+                                className={`marketing-channel-signal marketing-channel-signal--${signal.tone}`}
+                              >
+                                {signal.label}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className="num">{formatMoney(row.spend)}</td>
+                          <td className="num">
+                            {channelShare(
+                              row,
+                              mediaTotal,
+                              data.total_mkt,
+                              data.revenue
+                            )}
+                          </td>
+                          <td className="num">{formatInt(row.orders)}</td>
+                          <td className="num">{formatMoney(row.net)}</td>
+                          <td className="num">{formatRatio(row.roas)}</td>
+                          <td className="num">{formatMoney(row.cpa)}</td>
+                        </tr>
+                        {details.map((detail) => (
+                          <tr key={detail.id} className="marketing-channel-detail">
+                            <td title={detail.label}>
+                              <span className="marketing-channel-detail__label">
+                                {detail.label}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="marketing-channel-detail__tag">
+                                {detailTag(detail.basis)}
+                              </span>
+                            </td>
+                            <td className="num">{formatMoney(detail.spend)}</td>
+                            <td className="num">{detailShare(detail, row)}</td>
+                            <td
+                              className="num"
+                              title={
+                                detail.basis === "bigdharma"
+                                  ? "Pixel konverzie, nie Shopify objednávky"
+                                  : undefined
+                              }
                             >
-                              {signal.label}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td className="num">{formatMoney(row.spend)}</td>
-                        <td className="num">
-                          {channelShare(
-                            row,
-                            mediaTotal,
-                            data.total_mkt,
-                            data.revenue
-                          )}
-                        </td>
-                        <td className="num">{formatInt(row.orders)}</td>
-                        <td className="num">{formatMoney(row.net)}</td>
-                        <td className="num">{formatRatio(row.roas)}</td>
-                        <td className="num">{formatMoney(row.cpa)}</td>
-                      </tr>
+                              {formatInt(detail.orders)}
+                            </td>
+                            <td className="num">{formatMoney(detail.net)}</td>
+                            <td className="num">{formatRatio(detail.roas)}</td>
+                            <td className="num">{formatMoney(detail.cpa)}</td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     );
                   })}
                 </tbody>
