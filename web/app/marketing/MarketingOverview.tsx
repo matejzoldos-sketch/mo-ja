@@ -342,8 +342,8 @@ function channelSignal(
 
 export default function MarketingOverview() {
   const [period, setPeriod] = useState<PeriodFilter>({
-    range: "month",
-    month: resolveScorecardMonth("mtd"),
+    range: "year",
+    year: resolveScorecardMonth("mtd").slice(0, 4),
   });
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState<string | null>(null);
