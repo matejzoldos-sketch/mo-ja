@@ -28,6 +28,8 @@ ChartJS.register(
 export type MarketingYearMonth = {
   month: string;
   forecast?: boolean;
+  /** Google a poplatky nie sú z denníka (banka alebo mesačný odhad). */
+  provisional?: boolean;
   revenue: number;
   meta: number | null;
   google: number | null;
@@ -72,6 +74,36 @@ function monthName(ym: string): string {
 
 function barColors(solid: string, faded: string, months: MarketingYearMonth[]): string[] {
   return months.map((row) => (row.forecast ? faded : solid));
+}
+
+function stripePattern(base: string): CanvasPattern | string {
+  if (typeof document === "undefined") return base;
+  const canvas = document.createElement("canvas");
+  canvas.width = 8;
+  canvas.height = 8;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return base;
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 8, 8);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  ctx.lineTo(8, 0);
+  ctx.stroke();
+  return ctx.createPattern(canvas, "repeat") ?? base;
+}
+
+function spendColors(
+  solid: string,
+  faded: string,
+  months: MarketingYearMonth[],
+  hatch: boolean
+): (string | CanvasPattern)[] {
+  return months.map((row) => {
+    const color = row.forecast ? faded : solid;
+    return hatch && row.provisional ? stripePattern(color) : color;
+  });
 }
 
 function hasAmount(values: (number | null)[]): boolean {
@@ -131,10 +163,11 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Google",
         data: google,
-        backgroundColor: barColors(
+        backgroundColor: spendColors(
           "rgba(232, 185, 49, 0.95)",
           "rgba(232, 185, 49, 0.4)",
-          months
+          months,
+          true
         ),
         borderColor: "rgba(232, 185, 49, 0.95)",
         borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
@@ -165,10 +198,11 @@ export default function MarketingYearChart({
         type: "bar",
         label: "Poplatky",
         data: fees,
-        backgroundColor: barColors(
+        backgroundColor: spendColors(
           "rgba(148, 138, 128, 0.9)",
           "rgba(148, 138, 128, 0.35)",
-          months
+          months,
+          true
         ),
         borderColor: "rgba(148, 138, 128, 0.9)",
         borderWidth: months.map((row) => (row.forecast ? 1.5 : 0)),
@@ -235,9 +269,13 @@ export default function MarketingYearChart({
               if (item.dataset.yAxisID === "y1") {
                 return forecast ? `MER odhad: ${formatRatio(value)}` : `MER: ${formatRatio(value)}`;
               }
+              const provisional =
+                months[item.dataIndex]?.provisional &&
+                (label === "Google" || label === "Poplatky");
+              const suffix = provisional ? " · nie z denníka" : "";
               return forecast
-                ? `${label} odhad: ${formatMoney(value)}`
-                : `${label}: ${formatMoney(value)}`;
+                ? `${label} odhad: ${formatMoney(value)}${suffix}`
+                : `${label}: ${formatMoney(value)}${suffix}`;
             },
           },
         },
@@ -285,9 +323,9 @@ export default function MarketingYearChart({
       <p className="chart-card__subtitle">
         Zelený stĺpec sú tržby. Vedľa neho je spend: Meta, Google, BigDharma a
         poplatky. Čierna čiara je MER, zelená prerušovaná je cieľ{" "}
-        {formatRatio(MER_GOAL_MIN)}.
+        {formatRatio(MER_GOAL_MIN)}. Šrafované Google a poplatky nie sú z denníka.
         {forecast
-          ? ` ${monthName(forecast.month)} je bledší odhad do konca mesiaca: tržby ${formatMoney(forecast.revenue)}, marketing ${formatMoney(forecastMkt)}${forecast.mer != null ? `, MER ${formatRatio(forecast.mer)}` : ""}. Tržby a reklama idú podľa denného tempa, poplatky sú dopočítané na celý mesiac.`
+          ? ` ${monthName(forecast.month)} je bledší odhad: tržby ${formatMoney(forecast.revenue)}, marketing ${formatMoney(forecastMkt)}${forecast.mer != null ? `, MER ${formatRatio(forecast.mer)}` : ""}. Tempo sa počíta pre tržby, Meta a BigDharmu. Google ostáva doterajšia suma. Poplatok za Meta sa dopočíta na mesiac, platba za Google sa nenaťahuje.`
           : ""}
       </p>
       <div className="marketing-overview__chart">

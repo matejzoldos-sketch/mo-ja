@@ -501,7 +501,7 @@ export default function MarketingOverview() {
         : "Uzavretý rok."
       : data.isPartial
         ? data.forecast
-          ? "Priebeh mesiaca. Menší riadok je odhad do konca mesiaca (lineárne tempo). Nezohľadňuje sezónne výkyvy ani stopnutie kampaní."
+          ? "Priebeh mesiaca. Menší riadok je odhad do konca: tržby, Meta a BigDharma lineárnym tempom. Google a jeho platba sa nenaťahujú, ak nie sú v denníku."
           : "Priebeh mesiaca."
         : "Uzavretý mesiac."
     : null;

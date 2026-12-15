@@ -198,6 +198,41 @@ function monthPace(today: string): number {
   return days / day;
 }
 
+/** Google spend a Google agentúra po poslednom denníku sú banka, nie denné tempo. */
+function monthAfterJournal(ym: string, journalThrough: string | null): boolean {
+  const journalYm = journalThrough?.slice(0, 7) ?? null;
+  return journalYm == null || ym > journalYm;
+}
+
+function forecastMonthSpend(args: {
+  ym: string;
+  journalThrough: string | null;
+  pace: number;
+  meta: number;
+  google: number;
+  bigdharma: number;
+  metaFee: number;
+  googleFee: number;
+  otherFees: number;
+}): { meta: number; google: number; bigdharma: number; fees: number; total: number } {
+  const cash = monthAfterJournal(args.ym, args.journalThrough);
+  const meta = round2(args.meta * args.pace);
+  const google = round2(args.google);
+  const bigdharma = round2(args.bigdharma * args.pace);
+  const fees = round2(
+    args.metaFee * args.pace +
+      (cash ? args.googleFee : args.googleFee * args.pace) +
+      args.otherFees
+  );
+  return {
+    meta,
+    google,
+    bigdharma,
+    fees,
+    total: round2(meta + google + bigdharma + fees),
+  };
+}
+
 function sumPaidOrders(rows: OrderRow[]): {
   net: number;
   gross: number;
@@ -944,6 +979,7 @@ export async function GET(request: Request) {
           return {
             month: ym,
             forecast: false,
+            provisional: monthAfterJournal(ym, journalThrough),
             revenue: monthRevenue,
             meta,
             google,
@@ -1008,27 +1044,35 @@ export async function GET(request: Request) {
       };
     }
     const forecastRevenue = round2(actualRevenue * pace);
-    const forecastMeta = spendOn ? round2(actualMeta * pace) : null;
-    const forecastGoogle = spendOn ? round2(actualGoogle * pace) : null;
-    const forecastFees = spendOn
+    const cashMonth = monthAfterJournal(openYm, journalThrough);
+    const forecastParts = forecastMonthSpend({
+      ym: openYm,
+      journalThrough,
+      pace,
+      meta: actualMeta,
+      google: actualGoogle,
+      bigdharma: actualBigdharma,
+      metaFee: hasFeeSplit ? num(merRow?.meta_agency_fee) : cashMonth ? 0 : actualFees,
+      googleFee: hasFeeSplit ? num(merRow?.google_agency_fee) : 0,
+      otherFees: hasFeeSplit ? num(merRow?.other_fees) : cashMonth ? actualFees : 0,
+    });
+    const forecastMeta = spendOn ? forecastParts.meta : null;
+    const forecastGoogle = spendOn ? forecastParts.google : null;
+    const forecastFees = spendOn ? forecastParts.fees : null;
+    const forecastBigdharma = spendOn && openMonthSnap ? forecastParts.bigdharma : null;
+    const forecastMkt = spendOn
       ? round2(
-          hasFeeSplit
-            ? (num(merRow?.meta_agency_fee) + num(merRow?.google_agency_fee)) * pace +
-              num(merRow?.other_fees)
-            : actualFees * pace
+          (forecastMeta ?? 0) +
+            (forecastGoogle ?? 0) +
+            (forecastFees ?? 0) +
+            (forecastBigdharma ?? 0)
         )
-      : null;
-    const forecastBigdharma =
-      spendOn && openMonthSnap ? round2(actualBigdharma * pace) : null;
-    const forecastMkt =
-      (forecastMeta ?? 0) +
-      (forecastGoogle ?? 0) +
-      (forecastFees ?? 0) +
-      (forecastBigdharma ?? 0);
+      : 0;
     if (forecastRevenue > 0 || forecastMkt > 0) {
       monthly.push({
         month: openYm,
         forecast: true,
+        provisional: monthAfterJournal(openYm, journalThrough),
         revenue: forecastRevenue,
         meta: forecastMeta,
         google: forecastGoogle,
@@ -1046,20 +1090,22 @@ export async function GET(request: Request) {
     mer: number | null;
     blended_pno_pct: number | null;
   } | null = null;
-  if (period.range === "month" && period.isPartial) {
+  if (period.range === "month" && period.isPartial && period.month) {
     const pace = monthPace(today);
     if (pace > 1) {
       const forecastRevenue = round2(revenue * pace);
-      const agency = num(kpis.meta_agency_fee) + num(kpis.google_agency_fee);
-      const forecastMkt = spendAvailable
-        ? round2(
-            (metaSpend ?? 0) * pace +
-              (googleSpend ?? 0) * pace +
-              agency * pace +
-              num(kpis.other_fees) +
-              (bigdharmaSpend ?? 0) * pace
-          )
-        : 0;
+      const forecastParts = forecastMonthSpend({
+        ym: period.month,
+        journalThrough,
+        pace,
+        meta: metaSpend ?? 0,
+        google: googleSpend ?? 0,
+        bigdharma: bigdharmaSpend ?? 0,
+        metaFee: num(kpis.meta_agency_fee),
+        googleFee: num(kpis.google_agency_fee),
+        otherFees: num(kpis.other_fees),
+      });
+      const forecastMkt = spendAvailable ? forecastParts.total : 0;
       if (forecastRevenue > 0 || forecastMkt > 0) {
         monthForecast = {
           revenue: forecastRevenue,
