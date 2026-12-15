@@ -593,10 +593,16 @@ export async function GET(request: Request) {
     : 0;
   const openBigdharma =
     openSpendOn && openMonthSnap ? round2(num(openMonthSnap.price_eur)) : 0;
-  const bigdharmaPastedAt = snaps.reduce<string | null>(
-    (max, row) => (max == null || row.pasted_at > max ? row.pasted_at : max),
+  const latestSnap = [openMonthSnap, ...snaps].reduce<SpendSnap | null>(
+    (best, row) => {
+      if (!row) return best;
+      if (!best || row.pasted_at > best.pasted_at) return row;
+      return best;
+    },
     null
   );
+  const bigdharmaPastedAt = latestSnap?.pasted_at ?? null;
+  const bigdharmaMonth = latestSnap?.period_month?.slice(0, 7) || null;
   const totalMkt = round2(
     (metaSpend ?? 0) + (googleSpend ?? 0) + (fees ?? 0) + (bigdharmaSpend ?? 0)
   );
@@ -1041,6 +1047,7 @@ export async function GET(request: Request) {
       store_cr_pct:
         sessions > 0 ? round2((100 * shopOrders) / sessions) : null,
       bigdharma_pasted_at: bigdharmaPastedAt,
+      bigdharma_month: bigdharmaMonth,
       shopify_synced_at: syncRes.data?.[0]?.last_success_at ?? null,
       meta_through: metaThrough,
       journal_through: journalThrough,
