@@ -19,3 +19,8 @@ supabase/supabase/
 docs/MOJA-Kampane-*.csv
 docs/*.xlsx
 docs/MO-JA_audit_strategia.*
+
+# Keep board/CFO PDF exports in git; ignore other local dumps
+exports/*
+!exports/MO-JA_CFO_owners_pack_*.pdf
+!exports/README.md
