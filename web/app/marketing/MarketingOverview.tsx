@@ -347,7 +347,7 @@ function channelSignal(
     return { tone: "cut", label: "Stopnúť" };
   }
   if (row.id === "meta" && row.spend != null && row.spend > 0) {
-    return { tone: "watch", label: "Porovnať" };
+    return { tone: "watch", label: "Porovnať s Meta Ads" };
   }
   if (
     ORGANIC_IDS.has(row.id) &&
@@ -667,7 +667,7 @@ export default function MarketingOverview() {
               Spend vedľa Shopify last-touch. ROAS a CPA sú naše tržby a
               objednávky delené ich spendom. Podiel pri Meta/Google/BigDharma je
               zo mediálneho spendu; pri organických riadkoch zo tržieb. Riadok
-              „Podľa Meta Ads“ sa do súčtu marketingu nepočíta.
+              „Meta podľa Meta“ sa do súčtu marketingu nepočíta.
               {data.range === "year" && data.ytd
                 ? " Tabuľka je celý rok doteraz, vrátane prebiehajúceho mesiaca. Odhad konca mesiaca tu nie je."
                 : ""}

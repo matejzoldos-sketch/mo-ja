@@ -740,7 +740,7 @@ export async function GET(request: Request) {
   const channels = [
     row({
       id: "meta",
-      label: "Meta",
+      label: "Meta podľa Shopify",
       spend: channelMeta,
       orders: channelBuckets.get("meta")!.orders,
       net: round2(channelAmount("meta")),
@@ -749,7 +749,7 @@ export async function GET(request: Request) {
     }),
     row({
       id: "meta_reported",
-      label: "Podľa Meta Ads",
+      label: "Meta podľa Meta",
       spend: channelMeta,
       orders: channelMetaKnown ? Math.round(channelMetaPurchases) : null,
       net: channelMetaKnown ? round2(channelMetaValue) : null,
