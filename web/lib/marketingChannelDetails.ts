@@ -17,6 +17,8 @@ export type ChannelDetail = {
   net: number | null;
   roas: number | null;
   cpa: number | null;
+  /** BigDharma paste pixel conversions. Not Shopify orders. */
+  pixels?: number | null;
 };
 
 export type ShopifyDetailOrder = {
@@ -75,6 +77,7 @@ function limitDetails(rows: ChannelDetail[], prefix: string): ChannelDetail[] {
   const spendKnown = tail.some((row) => row.spend != null);
   const ordersKnown = tail.some((row) => row.orders != null);
   const netKnown = tail.some((row) => row.net != null);
+  const pixelsKnown = tail.some((row) => row.pixels != null);
   const spend = spendKnown
     ? round2(tail.reduce((sum, row) => sum + (row.spend ?? 0), 0))
     : null;
@@ -83,6 +86,9 @@ function limitDetails(rows: ChannelDetail[], prefix: string): ChannelDetail[] {
     : null;
   const net = netKnown
     ? round2(tail.reduce((sum, row) => sum + (row.net ?? 0), 0))
+    : null;
+  const pixels = pixelsKnown
+    ? tail.reduce((sum, row) => sum + (row.pixels ?? 0), 0)
     : null;
   const basis = tail[0]?.basis ?? "shopify";
   const metrics =
@@ -94,6 +100,7 @@ function limitDetails(rows: ChannelDetail[], prefix: string): ChannelDetail[] {
     spend,
     orders,
     net,
+    pixels,
     ...metrics,
   });
   return head;
@@ -224,12 +231,13 @@ export function bigdharmaFormatDetails(snaps: FormatSnap[]): ChannelDetail[] {
       label,
       basis: "bigdharma" as const,
       spend: round2(bucket.spend),
-      orders: Math.round(bucket.conversions),
+      orders: null,
       net: null,
       roas: null,
       cpa: null,
+      pixels: Math.round(bucket.conversions),
     }))
-    .filter((row) => (row.spend ?? 0) > 0 || (row.orders ?? 0) > 0)
+    .filter((row) => (row.spend ?? 0) > 0 || (row.pixels ?? 0) > 0)
     .sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0) || a.label.localeCompare(b.label));
   return limitDetails(ranked, "bd");
 }
